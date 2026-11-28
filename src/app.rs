@@ -202,7 +202,7 @@ mod tests {
         },
         time::{Duration, Instant},
     };
-    use tower::ServiceExt;
+use tower::ServiceExt;
 
     #[derive(Default)]
     struct FakeDependencies {
@@ -776,7 +776,6 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let html = std::str::from_utf8(&body).unwrap();
         assert!(html.contains("owner@example.com"));
-        assert!(html.contains("Organization members"));
         assert!(html.contains("Invite a member"));
         assert!(html.contains("invitee@example.com"));
         assert!(html.contains("Invitation code"));

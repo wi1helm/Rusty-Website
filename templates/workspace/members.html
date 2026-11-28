@@ -3,21 +3,17 @@
 {% block title %}Members - {{ organization_name }}{% endblock %}
 
 {% block site_styles %}
-<link rel="stylesheet" href="/assets/css/members.css">
+<link href="/assets/css/members.css" rel="stylesheet">
 {% endblock %}
 
 {% block workspace_content %}
 <section class="members-page">
-    <header class="members-heading">
-        <h2>Organization members</h2>
-        <p>Members who belong to {{ organization_name }}.</p>
-    </header>
 
     {% if show_notice %}
     <p class="members-notice members-notice-{{ notice_kind }}" role="status">{{ notice_message }}</p>
     {% endif %}
 
-    <section class="members-panel" aria-labelledby="member-list-heading">
+    <section aria-labelledby="member-list-heading" class="members-panel">
         <h3 id="member-list-heading">Members</h3>
         {% if members.is_empty() %}
         <p class="members-empty">No members found.</p>
@@ -36,7 +32,9 @@
                 <tr>
                     <td>{{ member.email }}</td>
                     <td><span class="member-role">{{ member.role }}</span></td>
-                    <td><time>{{ member.joined_at }}</time></td>
+                    <td>
+                        <time>{{ member.joined_at }}</time>
+                    </td>
                 </tr>
                 {% endfor %}
                 </tbody>
@@ -46,14 +44,15 @@
     </section>
 
     {% if can_manage_invitations %}
-    <section class="members-panel invitation-panel" aria-labelledby="invitation-heading">
+    <section aria-labelledby="invitation-heading" class="members-panel invitation-panel">
         <h3 id="invitation-heading">Invite a member</h3>
-        <p>Enter the email address the recipient must use when joining. No email will be sent; share the code with the intended recipient through a trusted channel. They can redeem it on <a href="/join">the join page</a>.</p>
+        <p>Enter the email address the recipient must use when joining. No email will be sent; share the code with the
+            intended recipient through a trusted channel. They can redeem it on <a href="/join">the join page</a>.</p>
 
-        <form class="invitation-form" action="/members/invitations" method="post">
+        <form action="/members/invitations" class="invitation-form" method="post">
             <label for="invitation-email">Email address</label>
             <div class="invitation-form-row">
-                <input id="invitation-email" name="email" type="email" maxlength="254" autocomplete="off" required>
+                <input autocomplete="off" id="invitation-email" maxlength="254" name="email" required type="email">
                 <button type="submit">Create invitation</button>
             </div>
         </form>

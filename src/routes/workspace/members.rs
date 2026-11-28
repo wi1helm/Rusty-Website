@@ -51,6 +51,7 @@ pub(super) struct MembersQuery {
 }
 
 #[derive(Deserialize)]
+
 pub(super) struct InvitationRequest {
     email: String,
 }
@@ -153,9 +154,9 @@ async fn render_page(service: &RegistrationService, user: &AuthenticatedUser, no
 }
 
 fn member_view(member: DatabaseMember) -> MemberView {
-    MemberView { email: member.email, role: member.role.as_str(), joined_at: member.created_at.format("%Y-%m-%d %H:%M UTC").to_string() }
+    MemberView { email: member.email, role: member.role.as_str(), joined_at: member.created_at.format("%d %B %Y").to_string() }
 }
 
 fn invitation_view(invitation: PendingInvitation) -> InvitationView {
-    InvitationView { email: invitation.email, code: invitation.code, expires_at: invitation.expires_at.format("%Y-%m-%d %H:%M UTC").to_string() }
+    InvitationView { email: invitation.email, code: invitation.code, expires_at: invitation.expires_at.format("%Y-%m-%d").to_string() }
 }
