@@ -1,4 +1,4 @@
-use crate::api::error::api_error;
+use crate::api::error::{ApiErrorCode, api_error};
 use askama_web::__askama_web_impl::axum_core_0_5::IntoResponse;
 use axum::Json;
 use axum::extract::State;
@@ -81,13 +81,13 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
     let validated = match input.validate() {
         Ok(validated) => validated,
         Err(UpdateRequestValidationError::InvalidDisplayName) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-display-name", "Please enter a valid display name.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidDisplayName, "Please enter a valid display name.");
         }
         Err(UpdateRequestValidationError::InvalidAbout) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-about", "The about section is too long.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidAbout, "The about section is too long.");
         }
         Err(UpdateRequestValidationError::InvalidLink) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-link", "Please check the profile links and try again.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidLink, "Please check the profile links and try again.");
         }
     };
     //TODo use the old profile to check if we actually need to update this profile.
@@ -110,11 +110,11 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
     // Reference: POST /api/profile/update; ProfileRepository::update_profile and update_profile_links.
     if let Err(error) = profiles.update_profile(user.organization.id, user.member_id, new_profile).await {
         tracing::error!(?error, profile_id = old_profile.id, "failed to update profile");
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
     }
     if let Err(error) = profiles.update_profile_links(user.organization.id, new_links).await {
         tracing::error!(?error, profile_id = old_profile.id, "failed to update profile links");
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
     }
 
     StatusCode::OK.into_response()

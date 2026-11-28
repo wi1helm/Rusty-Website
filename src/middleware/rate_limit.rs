@@ -8,7 +8,7 @@ use axum::{
 };
 
 use crate::{
-    api::error::{api_error, rate_limit_error},
+    api::error::{ApiErrorCode, api_error, rate_limit_error},
     services::rate_limiter::{EndpointIpPolicy, RateLimiter},
 };
 
@@ -31,7 +31,7 @@ where
 async fn enforce_ip_limit(State(state): State<IpLimitState>, request: Request, next: Next) -> Response {
     let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
         tracing::error!("client socket address unavailable for public rate limiting");
-        return api_error(axum::http::StatusCode::SERVICE_UNAVAILABLE, "service-unavailable", "The service is temporarily unavailable. Please try again.");
+        return api_error(axum::http::StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again.");
     };
 
     let ip = state.limiter.client_ip(*peer, request.headers().get("x-forwarded-for"));

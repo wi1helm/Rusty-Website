@@ -1,6 +1,7 @@
 // routes/pages/login.rs
 use crate::Context;
-use crate::api::error::{ApiSuccessResponse, api_error, rate_limit_error};
+use crate::api::error::{ApiErrorCode, api_error, rate_limit_error};
+use crate::api::response::ApiRedirectResponse;
 use crate::api::validation::{is_valid_email, is_valid_password};
 use crate::auth::session::SessionError;
 use crate::auth::{AuthenticationError, LoginCredentials};
@@ -53,10 +54,10 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
     let validated = match input.validate() {
         Ok(v) => v,
         Err(LoginValidationError::InvalidEmail) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-credentials", "Enter a valid email address and password.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidCredentials, "Enter a valid email address and password.");
         }
         Err(LoginValidationError::InvalidPassword) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-credentials", "Enter a valid email address and password.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidCredentials, "Enter a valid email address and password.");
         }
     };
 
@@ -68,11 +69,11 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
     let credentials = LoginCredentials { email: validated.email, password: validated.password };
 
     match context.authenticator.login(credentials).await {
-        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiSuccessResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies),
-        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, "invalid-credentials", "Incorrect email or password."),
+        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies),
+        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::InvalidCredentials, "Incorrect email or password."),
         Err(AuthenticationError::Database(error)) => {
             tracing::error!(?error, "database error during login");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
         }
 
         Err(AuthenticationError::Session(session_err)) => {
@@ -84,11 +85,11 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
                     tracing::error!("session serialization bug during login: {session_err}")
                 }
             }
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "service-unavailable", "The service is temporarily unavailable. Please try again.")
+            api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again.")
         }
         Err(AuthenticationError::PasswordHash(error)) => {
             tracing::error!(?error, "password verification failed");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
         }
     }
 }

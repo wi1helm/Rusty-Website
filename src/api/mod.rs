@@ -15,6 +15,7 @@ pub(crate) mod creation;
 pub mod error;
 pub(crate) mod login;
 mod protected;
+pub(crate) mod response;
 mod validation;
 
 #[derive(Clone)]
