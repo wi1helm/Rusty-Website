@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use super::MAX_IMAGE_SIZE;
 use super::validator::ImageValidator;
-use crate::api::protected::get_profile;
-use crate::api::protected::image::normalizer::ImageNormalizer;
+use crate::api::profile::get_profile;
+use crate::api::profile::image::normalizer::ImageNormalizer;
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
 use crate::storage::database::NewProfileImage;
 use crate::{
@@ -225,7 +225,7 @@ async fn read_image_data(field: &mut Field<'_>, organization_id: i64) -> Result<
 mod tests {
     use super::*;
 
-    use crate::api::protected::image::MAX_REQUEST_SIZE;
+    use crate::api::profile::image::MAX_REQUEST_SIZE;
     use axum::extract::DefaultBodyLimit;
     use axum::{
         Router,

@@ -181,7 +181,7 @@ mod tests {
         config::CookieSameSite,
         storage::{
             cache::CacheError,
-            database::{CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, UpdateProfile},
+            database::{CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole, UpdateProfile},
             object::ObjectStorageError,
         },
     };
@@ -238,8 +238,12 @@ mod tests {
             Ok(self.login_credentials.lock().unwrap().clone())
         }
 
-        async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
-            Ok(None)
+        async fn find_member_with_organization_by_member_id(&self, member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
+            let created_at = chrono::DateTime::<chrono::Utc>::from_timestamp(0, 0).unwrap();
+            Ok(Some(DatabaseMemberWithOrganization {
+                member: DatabaseMember { id: member_id, organization_id: 1, email: "member@example.com".to_owned(), role: OrganizationRole::Owner, created_at, updated_at: created_at },
+                organization: DatabaseOrganization { id: 1, name: "Example Organization".to_owned(), slug: "example".to_owned(), created_at },
+            }))
         }
     }
 
@@ -407,7 +411,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn composed_router_serves_public_routes_and_protects_dashboard() {
+    async fn composed_router_serves_anonymous_routes_and_requires_session_for_dashboard() {
         let app = test_router();
 
         let login = app.clone().oneshot(Request::builder().uri("/login").body(Body::empty()).unwrap()).await.unwrap();
@@ -477,6 +481,39 @@ mod tests {
 
         let response = app.clone().oneshot(login_request("known@example.com", password, "192.0.2.10")).await.unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn logout_expires_cookie_and_invalidates_the_server_side_session() {
+        let (app, fake) = test_router_with_dependencies();
+        let password = "a-correct-password";
+        let password_service = crate::auth::password::PasswordService::new(1);
+        let password_hash = password_service.hash_password(password.to_owned()).await.unwrap();
+        *fake.login_credentials.lock().unwrap() = Some(MemberCredentials { member_id: 7, password_hash });
+
+        let login = app.clone().oneshot(login_request("known@example.com", password, "192.0.2.10")).await.unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let session_cookie = login.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+
+        let dashboard = app.clone().oneshot(Request::builder().uri("/dashboard").header(header::COOKIE, &session_cookie).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(dashboard.status(), StatusCode::OK);
+        let dashboard_html = axum::body::to_bytes(dashboard.into_body(), usize::MAX).await.unwrap();
+        assert!(std::str::from_utf8(&dashboard_html).unwrap().contains("action=\"/api/auth/logout\""));
+
+        let logout = app.clone().oneshot(Request::builder().method("POST").uri("/api/auth/logout").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, &session_cookie).body(Body::empty()).unwrap()).await.unwrap();
+
+        assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+        assert_eq!(logout.headers()[header::LOCATION], "/login");
+        let expired_cookie = logout.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(expired_cookie.starts_with("session="));
+        assert!(expired_cookie.contains("Max-Age=0"));
+        assert!(expired_cookie.contains("Path=/"));
+        assert!(expired_cookie.contains("HttpOnly"));
+        assert!(expired_cookie.contains("SameSite=Lax"));
+
+        let session_required_response = app.oneshot(Request::builder().method("POST").uri("/api/profile/update").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, &session_cookie).header(header::CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap()).await.unwrap();
+
+        assert_eq!(session_required_response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
@@ -591,7 +628,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn malformed_public_requests_are_still_counted_by_the_ip_middleware() {
+    async fn malformed_anonymous_requests_are_still_counted_by_the_ip_middleware() {
         let login_app = test_router();
         for _ in 0..10 {
             let response = login_app.clone().oneshot(malformed_json_request("/api/auth/login", "203.0.113.20")).await.unwrap();
@@ -610,7 +647,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn public_rate_limits_fail_closed_when_socket_peer_is_missing() {
+    async fn anonymous_rate_limits_fail_closed_when_socket_peer_is_missing() {
         let request = Request::builder().method("POST").uri("/api/auth/login").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::CONTENT_TYPE, "application/json").body(Body::from(r#"{"email":"member@example.com","password":"long-enough-password"}"#)).unwrap();
 
         let response = test_router().oneshot(request).await.unwrap();

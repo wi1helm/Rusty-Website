@@ -1,18 +1,18 @@
-/* protected.css */
+/* workspace.css */
 
-.protected-app {
+.workspace-app {
     flex: 1;
     display: flex;
     flex-direction: column;
 }
 
-.protected-header {
+.workspace-header {
     background: transparent;
     border-bottom: none;
     padding-top: 2rem;
 }
 
-.protected-header-inner {
+.workspace-header-inner {
     width: 100%;
     max-width: 960px;
     margin: 0 auto;
@@ -26,14 +26,14 @@
     text-align: center;
 }
 
-.protected-org-name {
+.workspace-org-name {
     margin: 0;
     font-size: 1.5rem;
     font-weight: 700;
     color: var(--text);
 }
 
-.protected-nav {
+.workspace-nav {
     width: 100%;
     display: flex;
     justify-content: space-evenly;
@@ -41,7 +41,7 @@
     border-top: 1px solid var(--border);
 }
 
-.protected-nav a {
+.workspace-nav a {
     padding-bottom: 0.4rem;
     border-bottom: 2px solid transparent;
     color: var(--muted);
@@ -49,29 +49,48 @@
     font-weight: 600;
 }
 
-.protected-nav a:hover {
+.workspace-nav a:hover {
     color: var(--text);
 }
 
-.protected-nav a.is-active {
+.workspace-nav a.is-active {
     border-bottom-color: var(--primary);
     color: var(--primary);
 }
 
-.protected-main {
+.workspace-nav form {
+    margin: 0;
+}
+
+.workspace-nav button {
+    padding-bottom: 0.4rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.workspace-nav button:hover {
+    color: var(--text);
+}
+
+.workspace-main {
     flex: 1;
 }
 
-.protected-footer {
+.workspace-footer {
     border-top: 1px solid var(--border);
 }
 
 @media (max-width: 640px) {
-    .protected-header-inner {
+    .workspace-header-inner {
         padding: 0 1rem;
     }
 
-    .protected-nav {
+    .workspace-nav {
         gap: 1rem;
     }
 }

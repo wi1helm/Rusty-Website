@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use std::sync::Arc;
 
-use crate::api::protected::get_profile;
+use crate::api::profile::get_profile;
 use crate::api::validation::{is_valid_about, is_valid_name, is_valid_url};
 use crate::auth::CurrentUser;
 use crate::storage::database::{DatabaseProfile, NewProfileLink, ProfileRepository, UpdateProfile};
