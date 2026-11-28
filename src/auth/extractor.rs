@@ -9,7 +9,7 @@ use axum::{
 
 /// Extracts the authenticated user from the current request.
 ///
-/// `require_auth` middleware is responsible for authenticating the request
+/// `require_session` middleware is responsible for authenticating the request
 /// and resolving the application-level authentication context. Once
 /// authentication succeeds, the middleware inserts an `AuthenticatedUser`
 /// into the request's extensions.
@@ -35,7 +35,7 @@ pub struct CurrentUser(pub AuthenticatedUser);
 /// Allows `CurrentUser` to be used as an Axum handler extractor.
 ///
 /// Axum calls this before the handler runs. We look inside the request
-/// extensions for the `AuthenticatedUser` that `require_auth` previously
+/// extensions for the `AuthenticatedUser` that `require_session` previously
 /// resolved and inserted.
 ///
 /// The extractor does not perform authentication, access the session store,
@@ -50,8 +50,8 @@ where
 {
     /// The response returned if the authenticated user cannot be extracted.
     ///
-    /// Normally this should not happen on protected routes because the
-    /// `require_auth` middleware runs before the handler and inserts the
+    /// Normally this should not happen on session-required routes because the
+    /// `require_session` middleware runs before the handler and inserts the
     /// authenticated user into the request extensions.
     ///
     /// This rejection is still useful as a defensive fallback if someone

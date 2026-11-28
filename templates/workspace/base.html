@@ -1,29 +1,29 @@
 {% extends "../base.html" %}
 
 {% block styles %}
-<link rel="stylesheet" href="/assets/css/protected.css">
+<link rel="stylesheet" href="/assets/css/workspace.css">
 {% block site_styles %}{% endblock %}
 {% endblock %}
 
 {% block content %}
 
-<div class="protected-app">
+<div class="workspace-app">
 
-    <header class="protected-header">
+    <header class="workspace-header">
 
-        <div class="protected-header-inner">
+        <div class="workspace-header-inner">
 
-            <h1 class="protected-org-name">
+            <h1 class="workspace-org-name">
                 {{ organization_name }}
             </h1>
 
             <!-- TODO(AUDIT): [LOW] Remove or implement dead workspace navigation (AUDIT-006)
-                 Problem: Members and Settings links have no matching protected page routes.
+                 Problem: Members and Settings links have no matching session-required page routes.
                  Impact: Users are sent to a missing page or a public-profile slug route.
-                 Suggested fix: Implement the protected pages or remove these links until available.
-                 Reference: GET /members and GET /settings; src/routes/protected/mod.rs.
+                 Suggested fix: Implement these pages or remove the links until available.
+                 Reference: GET /members and GET /settings; src/routes/workspace/mod.rs.
             -->
-            <nav class="protected-nav">
+            <nav class="workspace-nav">
 
                 <a href="/dashboard">
                     Dashboard
@@ -41,14 +41,18 @@
                     Settings
                 </a>
 
+                <form action="/api/auth/logout" method="post">
+                    <button type="submit">Log out</button>
+                </form>
+
             </nav>
 
         </div>
 
     </header>
 
-    <main class="protected-main">
-        {% block protected_content %}{% endblock %}
+    <main class="workspace-main">
+        {% block workspace_content %}{% endblock %}
     </main>
 
 </div>
@@ -56,7 +60,7 @@
 {% endblock %}
 
 {% block footer %}
-<footer class="protected-footer">
+<footer class="workspace-footer">
     <p>
         © {{ year }} {{ app_name }} · Organization workspace
     </p>

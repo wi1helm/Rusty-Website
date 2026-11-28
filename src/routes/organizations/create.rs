@@ -2,7 +2,7 @@ use askama::Template;
 use askama_web::WebTemplate;
 
 #[derive(Template, WebTemplate)]
-#[template(path = "public/creation.html")]
+#[template(path = "organizations/create.html")]
 pub struct CreationTemplate {
     pub app_name: &'static str,
     pub year: u16,
