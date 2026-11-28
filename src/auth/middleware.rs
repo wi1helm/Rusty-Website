@@ -1,4 +1,4 @@
-use crate::api::error::api_error;
+use crate::api::error::{ApiErrorCode, api_error};
 use crate::auth::session::SessionError;
 use crate::auth::session::SessionManager;
 use crate::auth::{AssociatedOrganization, AuthenticatedUser};
@@ -74,7 +74,7 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
     // No cookie means there is no session ID that we can use to authenticate
     // the request, so send the user to the login page.
     let Some(cookie) = jar.get("session") else {
-        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, "authentication-required", "Please sign in to continue.");
+        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
     };
 
     let session_id = cookie.value();
@@ -103,7 +103,7 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
         // This is not a server error. From the application's perspective,
         // the request simply isn't authenticated anymore.
         Ok(None) => {
-            return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, "authentication-required", "Please sign in to continue.");
+            return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
         }
 
         // The session store itself could not be accessed.
@@ -119,7 +119,7 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
             return create_authentication_response(
                 is_api_request,
                 StatusCode::SERVICE_UNAVAILABLE,
-                "service-unavailable",
+                ApiErrorCode::ServiceUnavailable,
                 "The service is temporarily unavailable. Please try again.",
             );
         }
@@ -138,7 +138,7 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
             // potentially be accessed by people or systems that should not
             // have access to authentication credentials.
             tracing::error!("session serialization error during authentication: {error}");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
     };
 
@@ -165,14 +165,14 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
         Ok(None) => {
             //TODO remove stale cookie and stale Redis value as this session id is invalid
             tracing::warn!(member_id = session.member_id, "authenticated session references a missing member");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
 
         // The database lookup failed, so we cannot determine whether the
         // authenticated member still exists or which organization they belong to.
         Err(error) => {
             tracing::error!(?error, member_id = session.member_id, "failed to load member and organization for authenticated request");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
     };
 
@@ -197,7 +197,7 @@ pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut re
     next.run(request).await
 }
 
-fn create_authentication_response(is_api_request: bool, status: StatusCode, code: &'static str, message: &'static str) -> Response {
+fn create_authentication_response(is_api_request: bool, status: StatusCode, code: ApiErrorCode, message: &'static str) -> Response {
     if is_api_request {
         return api_error(status, code, message);
     }

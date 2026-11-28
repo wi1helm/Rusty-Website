@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::error::api_error;
+use crate::api::error::{ApiErrorCode, api_error};
 use crate::auth::CurrentUser;
 use crate::storage::database::{NewPosition, NewPositionConnection, NewPositionStatus, PositionRepository, PositionStatus};
 
@@ -136,7 +136,7 @@ pub async fn update(State(positions): State<Arc<dyn PositionRepository>>, Curren
     let (positions_input, connections) = match input.validate() {
         Ok(graph) => graph,
         Err(()) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-graph", "The organization graph contains invalid or unsupported data.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidGraph, "The organization graph contains invalid or unsupported data.");
         }
     };
     //TODO no content reponse isnt tis a ok one? wierd
@@ -144,7 +144,11 @@ pub async fn update(State(positions): State<Arc<dyn PositionRepository>>, Curren
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "failed to update organization graph");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "The organization graph could not be saved. Please try again.")
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ApiErrorCode::ServerError,
+                "The organization graph could not be saved. Please try again.",
+            )
         }
     }
 }

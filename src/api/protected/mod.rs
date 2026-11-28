@@ -1,5 +1,5 @@
 use crate::Context;
-use crate::api::error::api_error;
+use crate::api::error::{ApiErrorCode, api_error};
 use crate::auth::middleware::{AuthState, require_auth};
 use crate::storage::database::{DatabaseProfile, ProfileRepository};
 use axum::extract::DefaultBodyLimit;
@@ -33,12 +33,16 @@ pub async fn get_profile(profiles: &dyn ProfileRepository, organization_id: i64)
 
         Ok(None) => {
             tracing::error!(organization_id, "organization exists without a profile");
-            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, "profile-not-found", "The organization profile could not be found."))
+            Err(api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ApiErrorCode::ProfileNotFound,
+                "The organization profile could not be found.",
+            ))
         }
 
         Err(error) => {
             tracing::error!(?error, organization_id, "failed to load organization profile");
-            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again."))
+            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again."))
         }
     }
 }

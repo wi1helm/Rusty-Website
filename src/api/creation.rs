@@ -1,7 +1,8 @@
 // routes/pages/creation
 //! API endpoints for organization creation and signup.
 //!
-use crate::api::error::{ApiSuccessResponse, api_error};
+use crate::api::error::{ApiErrorCode, api_error};
+use crate::api::response::ApiRedirectResponse;
 use crate::api::validation::{is_valid_email, is_valid_name, is_valid_password};
 use crate::auth::Authenticator;
 use crate::config::CookieConfig;
@@ -69,22 +70,26 @@ pub async fn create(
     let validated = match input.validate() {
         Ok(v) => v,
         Err(CreationValidationError::InvalidEmail) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-email", "Please enter a valid email address.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidEmail, "Please enter a valid email address.");
         }
         Err(CreationValidationError::InvalidPassword) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-password", "Password must be at least 8 characters long.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidPassword, "Password must be at least 8 characters long.");
         }
         Err(CreationValidationError::InvalidName) => {
-            return api_error(StatusCode::BAD_REQUEST, "invalid-name", "Please enter a valid organization name.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidName, "Please enter a valid organization name.");
         }
         Err(CreationValidationError::PasswordMismatch) => {
-            return api_error(StatusCode::BAD_REQUEST, "passwords-mismatch", "Passwords do not match.");
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::PasswordsMismatch, "Passwords do not match.");
         }
     };
 
     let slug = create_slug(&validated.name);
     if is_reserved_organization_slug(&slug) {
-        return api_error(StatusCode::BAD_REQUEST, "invalid-slug", "That organization name uses a reserved URL. Please choose another name.");
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::InvalidSlug,
+            "That organization name uses a reserved URL. Please choose another name.",
+        );
     }
 
     let organization = NewOrganization { name: validated.name, slug };
@@ -97,31 +102,35 @@ pub async fn create(
         }
         Err(RegistrationError::PasswordHash(error)) => {
             tracing::error!(?error, "failed to hash signup password");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
         Err(RegistrationError::AccountCreatedWithoutSession) => {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, "account-created", "Your account is ready, but we couldn't sign you in. Please log in.");
+            return api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ApiErrorCode::AccountCreated,
+                "Your account is ready, but we couldn't sign you in. Please log in.",
+            );
         }
         Err(RegistrationError::Authentication(error)) => {
             tracing::error!(?error, "failed to establish signup session");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
     };
 
-    with_session_cookie((StatusCode::CREATED, Json(ApiSuccessResponse::redirect_to("/dashboard"))).into_response(), &session.id, &cookies)
+    with_session_cookie((StatusCode::CREATED, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &cookies)
 }
 
-fn create_error(error: CreateOrganizationError) -> (StatusCode, &'static str, &'static str) {
+fn create_error(error: CreateOrganizationError) -> (StatusCode, ApiErrorCode, &'static str) {
     match error {
-        CreateOrganizationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, "organization-exists", "An organization with that URL already exists."),
+        CreateOrganizationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::OrganizationExists, "An organization with that URL already exists."),
         CreateOrganizationError::MemberAlreadyExists => (
             StatusCode::CONFLICT,
-            "signup-failed",
+            ApiErrorCode::SignupFailed,
             "We couldn't complete signup. Please try again, or log in if you already have access.",
         ),
         CreateOrganizationError::Database(error) => {
             tracing::error!(?error, "database error during signup");
-            (StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.")
+            (StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
         }
     }
 }
@@ -180,7 +189,7 @@ mod tests {
         let (status, code, message) = create_error(CreateOrganizationError::MemberAlreadyExists);
 
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(code, "signup-failed");
+        assert_eq!(code, ApiErrorCode::SignupFailed);
         assert!(!message.contains("email"));
     }
 
