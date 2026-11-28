@@ -27,13 +27,7 @@ pub fn map_positions(rows: Vec<PositionRow>) -> Result<Vec<DatabasePosition>, Da
     for row in rows {
         let status = PositionStatus::from_str(&row.status).ok_or_else(|| DatabaseError::InvalidPositionStatus(row.status.clone()))?;
 
-        let status = DatabasePositionStatus {
-            id: row.status_id,
-            position_id: row.status_position_id,
-            status,
-            information: row.information,
-            created_at: row.status_created_at,
-        };
+        let status = DatabasePositionStatus { id: row.status_id, position_id: row.status_position_id, status, information: row.information, created_at: row.status_created_at };
 
         // Check whether we have already created this position.
         // TODO: This only checks last_mut(), so it relies on rows for the same
@@ -55,16 +49,7 @@ pub fn map_positions(rows: Vec<PositionRow>) -> Result<Vec<DatabasePosition>, Da
             position.statuses.push(status);
         } else {
             // Create a new position.
-            positions.push(DatabasePosition {
-                id: row.id,
-                organization_id: row.organization_id,
-                title: row.title,
-                description: row.description,
-                current_status_id: row.current_status_id,
-                statuses: vec![status],
-                created_at: row.created_at,
-                updated_at: row.updated_at,
-            });
+            positions.push(DatabasePosition { id: row.id, organization_id: row.organization_id, title: row.title, description: row.description, current_status_id: row.current_status_id, statuses: vec![status], created_at: row.created_at, updated_at: row.updated_at });
         }
     }
 
