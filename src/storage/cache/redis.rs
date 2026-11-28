@@ -120,7 +120,7 @@ impl Cache for RedisCache {
             end
             redis.call('ZADD', KEYS[2], 0, ARGV[3])
             local index_ttl = redis.call('PTTL', KEYS[2])
-            if index_ttl < ARGV[2] then
+            if index_ttl < tonumber(ARGV[2]) then
                 redis.call('PEXPIRE', KEYS[2], ARGV[2])
             end
             return 1

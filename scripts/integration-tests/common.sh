@@ -36,10 +36,15 @@ fi
 http_request() {
   local request_name="$1"
   shift
+  local -a forwarded_ip_header=()
+
+  if [[ -n "${INTEGRATION_CLIENT_IP:-}" ]]; then
+    forwarded_ip_header+=(--header "X-Forwarded-For: $INTEGRATION_CLIENT_IP")
+  fi
 
   RESPONSE_HEADERS="$TEST_TMP_DIR/${request_name}.headers"
   RESPONSE_BODY="$TEST_TMP_DIR/${request_name}.body"
-  HTTP_STATUS="$(curl --silent --show-error --max-time 30 "$@" \
+  HTTP_STATUS="$(curl --silent --show-error --max-time 30 "${forwarded_ip_header[@]}" "$@" \
     --dump-header "$RESPONSE_HEADERS" \
     --output "$RESPONSE_BODY" \
     --write-out '%{http_code}')"

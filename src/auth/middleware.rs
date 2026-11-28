@@ -5,9 +5,10 @@ use crate::auth::{AssociatedOrganization, AuthenticatedUser};
 use crate::storage::database::MemberRepository;
 use crate::{Context, api};
 use axum::{
+    Router,
     extract::{FromRef, Request, State},
     http::StatusCode,
-    middleware::Next,
+    middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
@@ -26,7 +27,13 @@ impl FromRef<Context> for AuthState {
     }
 }
 
-/// Authentication middleware for protected routes.
+/// Applies the session requirement to a group of routes.
+pub(crate) fn session_required(router: Router<Context>, context: &Context) -> Router<Context> {
+    let auth_state = AuthState::from_ref(context);
+    router.layer(middleware::from_fn_with_state(auth_state, require_session))
+}
+
+/// Authentication middleware for routes that require a valid session.
 ///
 /// The browser only sends the session ID in the `session` cookie. The actual
 /// session data remains server-side in the session store (Redis as of writing).
@@ -41,14 +48,14 @@ impl FromRef<Context> for AuthState {
 /// - passing authenticated requests to the actual route handler
 ///
 /// This keeps authentication and session-store details out of individual
-/// protected handlers.
+/// session-required handlers.
 ///
 /// A handler such as `dashboard` can simply extract `CurrentUser` and access
 /// the authenticated member and organization without knowing anything about
 /// cookies, Redis, or the underlying `Session` type.
 ///
-/// Note: this middleware should only be put on protected routes.
-pub async fn require_auth(State(state): State<AuthState>, jar: CookieJar, mut request: Request, next: Next) -> Response {
+/// Note: this middleware should only be applied to session-required routes.
+pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut request: Request, next: Next) -> Response {
     let is_api_request = request.extensions().get::<api::ApiRequest>().is_some();
     //TODO(security): Consider clearing the session cookie when the session is
     // missing or invalid. This avoids repeatedly sending a stale session ID.
@@ -259,12 +266,12 @@ mod tests {
         }
     }
 
-    fn protected_router() -> Router {
+    fn session_router() -> Router {
         let state = AuthState { members: Arc::new(EmptyMembers), session_manager: Arc::new(SessionManager::new(Arc::new(EmptyCache))) };
 
-        let api_router = Router::new().route("/api/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state.clone(), require_auth)).layer(middleware::from_fn(crate::api::mark_as_api_request));
+        let api_router = Router::new().route("/api/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state.clone(), require_session)).layer(middleware::from_fn(crate::api::mark_as_api_request));
 
-        Router::new().route("/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state, require_auth)).merge(api_router)
+        Router::new().route("/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state, require_session)).merge(api_router)
     }
 
     async fn request_private(cookie: Option<&str>) -> Response {
@@ -277,11 +284,11 @@ mod tests {
             request = request.header(header::COOKIE, cookie);
         }
 
-        protected_router().oneshot(request.body(Body::empty()).unwrap()).await.unwrap()
+        session_router().oneshot(request.body(Body::empty()).unwrap()).await.unwrap()
     }
 
     #[tokio::test]
-    async fn protected_route_redirects_when_session_cookie_is_missing() {
+    async fn session_required_route_redirects_when_session_cookie_is_missing() {
         let response = request_private(None).await;
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -289,7 +296,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protected_route_redirects_when_session_does_not_exist() {
+    async fn session_required_route_redirects_when_session_does_not_exist() {
         let response = request_private(Some("session=unknown-session")).await;
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -297,7 +304,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protected_api_returns_a_structured_unauthorized_error() {
+    async fn session_required_api_returns_a_structured_unauthorized_error() {
         let response = request_private_path("/api/private", None).await;
 
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);

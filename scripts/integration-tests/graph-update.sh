@@ -70,19 +70,19 @@ from html.parser import HTMLParser
 class GraphDataParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.in_graph_data = False
+        self.graph_data_tag = None
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "script" and dict(attrs).get("id") == "organization-graph-data":
-            self.in_graph_data = True
+        if dict(attrs).get("id") == "organization-graph-data":
+            self.graph_data_tag = tag
 
     def handle_endtag(self, tag):
-        if tag == "script" and self.in_graph_data:
-            self.in_graph_data = False
+        if tag == self.graph_data_tag:
+            self.graph_data_tag = None
 
     def handle_data(self, data):
-        if self.in_graph_data:
+        if self.graph_data_tag is not None:
             self.parts.append(data)
 
 parser = GraphDataParser()

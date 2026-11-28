@@ -6,13 +6,13 @@
 
 The application has useful foundational controls: Argon2 password hashing, high-entropy server-side sessions, same-origin checks for state-changing requests, security response headers, Askama HTML escaping, parameterized SQL, organization-scoped repository operations, and image/graph input validation. The reserved-route slug check, non-root runtime user, and RustFS digest pin from earlier work are present in this checkout.
 
-The public login and signup flows now have shared Redis-backed request budgets, and account-wide login lockout has been removed. The main rate-limiting risk still open is distributed signup automation, which can bypass per-IP and per-email budgets; the default Compose Redis service also has no authentication. Session-revocation, profile-update consistency, and deployment-hardening gaps remain. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
+The anonymous login and signup flows now have shared Redis-backed request budgets, and account-wide login lockout has been removed. The main rate-limiting risk still open is distributed signup automation, which can bypass per-IP and per-email budgets; the default Compose Redis service also has no authentication. Broader session revocation, profile-update consistency, and deployment-hardening gaps remain. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
 
 ### Current verification snapshot
 
 | Check | Result |
 |---|---|
-| `cargo test --locked` | 181 passed, 0 failed. Existing non-fatal warnings remain. |
+| `cargo test --locked` | 185 passed, 0 failed. Existing non-fatal warnings remain. |
 | `cargo fmt --all -- --check` | Passed. |
 | `cargo clippy --locked --all-targets` | Passed with existing compiler/Clippy warnings, including style, dead-code, and module-inception warnings. |
 | `npm run test:js` | Not rerun this iteration; no JavaScript files changed. Previous review recorded 11 passed. |
@@ -39,7 +39,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 - Distributed signup automation can use multiple IP and email identities to bypass the current budgets; this is a residual risk, not a resolved finding (`AUDIT-002`).
 - Redis errors fail closed with HTTP 503; separate policy checks are atomic individually, not as one transaction, so earlier counters stay consumed when later checks reject or fail.
 - Fixed expiry can allow bursts near a boundary. This is the chosen behavior, not a rolling-window implementation; the 24-hour signup budget is not a calendar-day limit.
-- Rate limits are applied to login, signup, and selected expensive anonymous profile/image reads. New public endpoints still require an explicit policy choice and tests.
+- Rate limits are applied to login, signup, and selected expensive anonymous profile/image reads. New anonymous endpoints still require an explicit policy choice and tests.
 - Email identity remains exact and case-sensitive across the `TEXT UNIQUE` column, exact-equality account lookup, signup persistence, and HMAC keys; no normalization mismatch was found.
 
 ### 3. Deferred improvements
@@ -62,17 +62,17 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 - **Impact:** A compromised or misconfigured container on that network can access Redis. Session IDs are the Redis lookup keys (`session:<id>`) and are also serialized in the stored session object, so read access can expose active bearer credentials. Encrypting only the JSON payload would not hide the key/session ID.
 - **Recommendation:** Configure Redis ACLs/authentication, keep Redis on a private data network inaccessible to the proxy, use TLS across trust boundaries, and protect backups. Treat Redis read access as session compromise and document incident-driven session invalidation.
 
-### P2 — No logout or prompt session revocation (`AUDIT-003`)
+### P2 — Broader session revocation (`AUDIT-003`, residual)
 
-- **Severity/status:** Medium / confirmed.
-- **Evidence:** `SessionManager::delete` exists, but no logout route invokes it and `templates/protected/base.html` has no logout control. Server-side sessions have a 24-hour TTL.
-- **Impact:** Users cannot promptly end a session on a shared or lost device; a stolen session remains usable until expiry or manual cache intervention.
-- **Recommendation:** Add a same-origin POST logout handler that deletes the server-side session and expires the cookie with matching attributes. Consider a “revoke all sessions” path for password changes and account recovery.
+- **Severity/status:** Medium / partially resolved; logout revokes the current session, but other sessions cannot be revoked remotely.
+- **Evidence:** `POST /api/auth/logout` deletes the server-side session and expires its cookie; the protected workspace navigation exposes the action, with an end-to-end regression test. Sessions otherwise have a 24-hour TTL.
+- **Impact:** A stolen session remains usable until expiry or until that specific session is logged out; password changes and account recovery do not revoke all active sessions.
+- **Recommendation:** Consider a “revoke all sessions” path for password changes and account recovery.
 
 ### P2 — Profile fields and links can partially commit (`AUDIT-005`)
 
 - **Severity/status:** Medium data-integrity bug / confirmed from call order; not fault-injected.
-- **Evidence:** `src/api/protected/profile.rs` writes profile fields and then links through separate repository operations. `update_profile_links` has a transaction, but it does not include the preceding profile write.
+- **Evidence:** `src/api/profile/update.rs` writes profile fields and then links through separate repository operations. `update_profile_links` has a transaction, but it does not include the preceding profile write.
 - **Impact:** If the second operation fails, the request reports failure while the public profile contains a mixture of new and old data.
 - **Recommendation:** Move the entire profile update into one application use case/repository operation with one database transaction; add a failure-injection test asserting rollback.
 
@@ -93,14 +93,14 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 ### P3 — Concurrent image replacement can orphan objects (`AUDIT-011`)
 
 - **Severity/status:** Low / plausible race from code order; concurrency was not tested.
-- **Evidence:** `src/api/protected/image/image.rs` reads the old key, uploads a fresh UUID object, updates the database, then removes the previously read object. Concurrent uploads can both observe the same old key, leaving the losing new object unreferenced.
+- **Evidence:** `src/api/profile/image/image.rs` reads the old key, uploads a fresh UUID object, updates the database, then removes the previously read object. Concurrent uploads can both observe the same old key, leaving the losing new object unreferenced.
 - **Impact:** Orphaned S3 objects and avoidable storage cost; no cross-organization impact was identified.
 - **Recommendation:** Serialize replacements per organization/image type, or add cautious periodic reconciliation and a concurrent-upload test.
 
 ### P3 — Workspace navigation points to missing routes (`AUDIT-006`)
 
 - **Severity/status:** Low UX bug / confirmed.
-- **Evidence:** `templates/protected/base.html` links to `/members` and `/settings`; `src/routes/protected/mod.rs` registers only `/dashboard` and `/profile`.
+- **Evidence:** `templates/workspace/base.html` links to `/members` and `/settings`; the workspace router registers only `/dashboard`, while the profile editor is composed in the profile domain.
 - **Recommendation:** Hide the links until those pages exist, or implement the protected handlers.
 
 ### P3 — Signup still permits partial email enumeration (`AUDIT-007`, residual)
@@ -130,17 +130,17 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 
 ## Architecture and future-thinking notes
 
-- **Image upload is a coordination hotspot.** `src/api/protected/image/image.rs` parses multipart data, validates and normalizes images, writes S3 objects, updates PostgreSQL, and compensates on failure. Move orchestration into an image application service with explicit stages and cleanup behavior; keep the handler focused on HTTP translation.
+- **Image upload is a coordination hotspot.** `src/api/profile/image/image.rs` parses multipart data, validates and normalizes images, writes S3 objects, updates PostgreSQL, and compensates on failure. Move orchestration into an image application service with explicit stages and cleanup behavior; keep the handler focused on HTTP translation.
 - **Profile update spans repository boundaries.** The handler owns comparison, mapping, and two writes. A profile-update use case that owns the transaction would address `AUDIT-005` and simplify failure tests.
 - **Separate infrastructure bootstrap from runtime adapters.** S3 bucket creation/default seeding belongs in deployment or a one-shot bootstrap task, not ordinary request-serving credentials. Keep runtime repository/storage interfaces focused on application operations.
 - **Treat Redis as an authentication boundary.** Payload encryption alone does not protect against Redis readers while the bearer ID is present in the key and value. Prioritize ACL/network/backup controls; redesign key storage only if read-only cache exposure is in the threat model.
-- **Keep tenant identity server-derived.** Protected handlers obtain the organization from the authenticated session and repository operations bind organization IDs. Preserve this pattern; do not accept client-supplied organization IDs as authorization context.
+- **Keep tenant identity server-derived.** Session-required handlers obtain the organization from the authenticated session and repository operations bind organization IDs. Preserve this pattern; do not accept client-supplied organization IDs as authorization context.
 - **Observability multiplies abuse controls.** Record aggregate rate-limit/authentication events without logging passwords, session IDs, or secret-bearing URLs. Alert on signup/login spikes and Redis availability errors.
 
 ## Suggested order of work
 
 1. Decide and implement the required distributed signup anti-automation controls before production; authenticate and network-restrict Redis.
-2. Implement logout/session revocation and make profile updates atomic; add failure and revocation tests.
+2. Consider broader session revocation and make profile updates atomic; add failure and revocation tests.
 3. Validate trusted-proxy assumptions in the actual deployment, cap profile links, and address image replacement cleanup.
 4. Remove dead navigation, decide account-recovery/email-verification scope, separate S3 bootstrap permissions, and pin production image digests.
 5. Add CI gates for `cargo test --locked`, JavaScript tests, a freshly updated `cargo audit`, and browser-driven auth/profile smoke tests.

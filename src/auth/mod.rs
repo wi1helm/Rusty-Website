@@ -1,6 +1,7 @@
 // auth/mod.rs
 
 mod authenticator;
+pub(crate) mod cookie;
 mod extractor;
 pub(crate) mod middleware;
 pub(crate) mod password;
@@ -33,7 +34,7 @@ pub struct AuthenticatedUser {
 /// Represents the organization associated with an authenticated member.
 ///
 /// This contains only the organization information commonly required by
-/// protected handlers. More detailed organization data should be loaded
+/// session-required handlers. More detailed organization data should be loaded
 /// separately when needed.
 #[derive(Debug, Clone)]
 pub struct AssociatedOrganization {

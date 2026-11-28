@@ -20,8 +20,8 @@ No email sending or verification, public join requests, member removal, role cha
 # Technical Design
 
 ### Existing patterns and constraints
-- `src/routes/protected/mod.rs` applies `require_auth` to every protected page; `templates/protected/base.html` already links to the currently missing `/members` route.
-- `src/routes/protected/profile.rs` and `ProfileService` show how an authenticated page loads organization-scoped data and renders an Askama template.
+- The latest route layout groups endpoints under `src/routes/auth`, `src/routes/organizations`, `src/routes/profile`, and `src/routes/workspace`; APIs are grouped similarly under `src/api`.
+- Organization join/signup belongs in its own organization route/API module and template, while the session-protected members management page belongs in the authenticated workspace layout.
 - `src/storage/database/data.rs` already defines `OrganizationRole` and member `created_at`; `organization_members` in `migrations/20260821204410_create_organization_members.sql` has `owner/admin/member` roles and a globally unique email.
 - Authentication middleware loads the member role but drops it when constructing `AuthenticatedUser` (`src/auth/middleware.rs`, `src/auth/mod.rs`). The `MemberRepository` has no organization member-list or existing-organization member-creation operation yet.
 - `src/storage/cache/mod.rs` and `src/storage/cache/redis.rs` currently provide basic get/set/delete and counters, not pending-invite listing or atomic invite operations. `docs/registration-and-verification.md` recommends expanding registration into a focused service when join flows are added and preserving the one-email/one-organization invariant.
@@ -31,7 +31,7 @@ No email sending or verification, public join requests, member removal, role cha
 - Add organization-scoped member listing and member creation to `MemberRepository`/`PostgresDatabase`. Use the existing `created_at` field for the joined date; do not introduce general membership-permission abstractions.
 - Add Redis-backed invitation operations with a per-organization pending index and TTL-aware cleanup. Store the generated code retrievably until expiry because owners/admins need to view it again; bind it to the invited email and organization, and consume it only once. Use the existing Redis-backed rate-limiter pattern for issue and redemption attempts.
 - Evolve `src/services/registration.rs` into a focused registration workflow for invited-member signup: validate email/code, hash the password, create a `member` for the invitation's organization, and establish a session following the existing organization-creation signup behavior.
-- Keep `/members` session-protected and `/join` public. Only owners/admins see invitation controls and codes; signed-in members can still see the member list.
+- Keep the members page session-protected and organization join public. Only owners/admins see invitation controls and codes; signed-in members can still see the member list. Follow the current route/API module boundaries and authentication/CSRF middleware rather than restoring the removed `protected`/`public` route trees.
 
 ### Architecture
 ```mermaid
@@ -47,7 +47,7 @@ JoinAPI --> Workflow
 
 ### Files likely affected
 - Backend/auth: `src/auth/mod.rs`, `src/auth/middleware.rs`, `src/storage/database/mod.rs`, `src/storage/database/data.rs`, `src/storage/database/postgres.rs`, `src/storage/cache/mod.rs`, `src/storage/cache/redis.rs`, `src/services/registration.rs`, `src/services/rate_limiter.rs`, `src/main.rs`, and `src/app.rs`.
-- Routes and UI: `src/routes/protected/mod.rs`, a protected members route/template, public route registration and a join page, API route registration/handlers, `templates/protected/members.html`, `templates/public/join.html`, and matching static assets as needed.
+- Routes and UI: `src/routes/workspace`, `src/routes/organizations/join.rs`, corresponding API modules, merged route registration, workspace/organization templates, and matching static assets as needed.
 
 ### Security and operational caveats
 - This is not email verification: knowing the email address plus a manually shared code does not prove inbox ownership. Anyone who obtains both can attempt to claim the address; codes are also intentionally visible to owners/admins. Keep codes out of logs, restrict their display, generate them with high entropy, expire them, and rate-limit attempts.
@@ -89,3 +89,18 @@ A recipient can join the invited organization by submitting the invited email, p
 - Validate the email/code pairing and expiry, hash the password, and create the account with the `member` role for the invitation’s organization.
 - Preserve the existing unique-email constraint, reject already-registered addresses, and establish a session/redirect after successful signup.
 - Test successful join, invalid/mismatched/expired/replayed codes, concurrent attempts, existing-email conflicts, and Redis/PostgreSQL failure handling.
+
+### ✓ Step 4: Integrate membership features with the current application architecture
+Resolve the in-progress merge so the membership feature follows the latest route, middleware, authentication, and template layout without losing logout-era improvements.
+
+- Reconcile route, API, and app conflicts; keep organization join in its own organization module and members under the authenticated workspace structure.
+- Adapt templates/navigation and CSRF/auth middleware integration to the latest shared layouts and route registration.
+- Separate raw join form input from validated join input, following existing API endpoint patterns.
+- Update/add regression coverage for routing, authorization, navigation, and join validation, then run `cargo fmt`, `cargo test`, and `cargo clippy`.
+
+### ✓ Step 5: Add logout and membership integration tests
+Extend the standalone integration test runner with end-to-end coverage for logout and the invitation-based membership flow.
+
+- Exercise logout using a real session, verify session invalidation and cookie clearing, and confirm the logged-out session cannot access protected pages.
+- Exercise member listing and owner/admin invitation creation, then redeem a valid email-bound code and verify the resulting member/session behavior.
+- Keep scenarios isolated and compatible with the existing integration environment; run the integration suite and relevant Rust tests.

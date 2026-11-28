@@ -1,0 +1,68 @@
+{% extends "../base.html" %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/workspace.css">
+{% block site_styles %}{% endblock %}
+{% endblock %}
+
+{% block content %}
+
+<div class="workspace-app">
+
+    <header class="workspace-header">
+
+        <div class="workspace-header-inner">
+
+            <h1 class="workspace-org-name">
+                {{ organization_name }}
+            </h1>
+
+            <!-- TODO(AUDIT): [LOW] Remove or implement dead workspace navigation (AUDIT-006)
+                 Problem: The Settings link has no matching session-required page route.
+                 Impact: Users are sent to a missing page.
+                 Suggested fix: Implement the settings page or remove its link until available.
+                 Reference: GET /settings; src/routes/workspace/mod.rs.
+            -->
+            <nav class="workspace-nav">
+
+                <a href="/dashboard">
+                    Dashboard
+                </a>
+
+                <a href="/profile">
+                    Profile
+                </a>
+
+                <a href="/members">
+                    Members
+                </a>
+
+                <a href="/settings">
+                    Settings
+                </a>
+
+                <form action="/api/auth/logout" method="post">
+                    <button type="submit">Log out</button>
+                </form>
+
+            </nav>
+
+        </div>
+
+    </header>
+
+    <main class="workspace-main">
+        {% block workspace_content %}{% endblock %}
+    </main>
+
+</div>
+
+{% endblock %}
+
+{% block footer %}
+<footer class="workspace-footer">
+    <p>
+        © {{ year }} {{ app_name }} · Organization workspace
+    </p>
+</footer>
+{% endblock %}

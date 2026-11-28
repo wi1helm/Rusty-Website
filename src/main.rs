@@ -94,6 +94,11 @@ impl FromRef<Context> for Arc<auth::Authenticator> {
         context.authenticator.clone()
     }
 }
+impl FromRef<Context> for Arc<auth::session::SessionManager> {
+    fn from_ref(context: &Context) -> Self {
+        context.session_manager.clone()
+    }
+}
 impl FromRef<Context> for Arc<auth::password::PasswordService> {
     fn from_ref(context: &Context) -> Self {
         context.password_service.clone()
