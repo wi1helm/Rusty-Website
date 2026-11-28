@@ -1,14 +1,18 @@
 // routes/pages/login.rs
+use crate::Context;
+use crate::api::error::{ApiErrorCode, api_error, rate_limit_error};
+use crate::api::response::ApiRedirectResponse;
 use crate::api::validation::{is_valid_email, is_valid_password};
-use crate::auth::Authenticator;
 use crate::auth::session::SessionError;
 use crate::auth::{AuthenticationError, LoginCredentials};
-use crate::config::CookieConfig;
-use crate::routes::redirect_with_session_cookie;
-use axum::response::{IntoResponse, Redirect};
-use axum::{Form, extract::State};
+use crate::routes::with_session_cookie;
+use axum::extract::ConnectInfo;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::{Json, extract::State};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::net::SocketAddr;
 
 #[derive(Debug)]
 pub enum LoginValidationError {
@@ -38,48 +42,54 @@ impl LoginRequest {
             return Err(LoginValidationError::InvalidPassword);
         }
 
-        Ok(ValidatedLogin {
-            email: self.email.clone(),
-            password: self.password.clone(),
-        })
+        Ok(ValidatedLogin { email: self.email.clone(), password: self.password.clone() })
     }
 }
 
-// TODO(AUDIT): [HIGH] Throttle repeated login attempts (AUDIT-001)
-// Problem: The public login handler accepts repeated credential attempts without a rate limit.
-// Impact: Attackers can brute-force credentials and drive expensive password verification work.
-// Suggested fix: Add distributed per-IP/account throttling and alerting without revealing account state.
-// Reference: POST /api/auth/login; Authenticator::login.
-pub async fn login(State(authenticator): State<Arc<Authenticator>>, State(cookies): State<CookieConfig>, Form(input): Form<LoginRequest>) -> impl IntoResponse {
+/// Authenticates a member after the shared IP and IP+email request budgets pass.
+///
+/// Both successful and unsuccessful authentication requests consume their counters. An email
+/// is never blocked globally; the account-specific budget is scoped to the resolved source IP.
+pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(input): Json<LoginRequest>) -> impl IntoResponse {
     let validated = match input.validate() {
         Ok(v) => v,
-        Err(LoginValidationError::InvalidEmail) => { return Redirect::to("/login?error=invalid-credentials").into_response(); }
-        Err(LoginValidationError::InvalidPassword) => { return Redirect::to("/login?error=invalid-credentials").into_response(); }
+        Err(LoginValidationError::InvalidEmail) => {
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidCredentials, "Enter a valid email address and password.");
+        }
+        Err(LoginValidationError::InvalidPassword) => {
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidCredentials, "Enter a valid email address and password.");
+        }
     };
 
-    let credentials = LoginCredentials {
-        email: validated.email,
-        password: validated.password,
-    };
+    let client_ip = context.rate_limiter.client_ip(peer, headers.get("x-forwarded-for"));
+    if let Err(error) = context.rate_limiter.check_login_ip_account_request(client_ip, &validated.email).await {
+        return rate_limit_error(error);
+    }
 
-    match authenticator.login(credentials).await {
-        Ok(session) => redirect_with_session_cookie("/dashboard", &session.id, &cookies),
-        Err(AuthenticationError::InvalidCredentials) => { Redirect::to("/login?error=invalid-credentials").into_response() }
-        Err(AuthenticationError::Database(_)) => { Redirect::to("/login?error=server-error").into_response() }
+    let credentials = LoginCredentials { email: validated.email, password: validated.password };
 
-        // Credentials were correct, but we couldn't establish a session
-        // (e.g. Redis unavailable). The account/credentials are fine —
-        // this is an infrastructure failure, not the user's fault.
+    match context.authenticator.login(credentials).await {
+        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies),
+        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::InvalidCredentials, "Incorrect email or password."),
+        Err(AuthenticationError::Database(error)) => {
+            tracing::error!(?error, "database error during login");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
+        }
+
         Err(AuthenticationError::Session(session_err)) => {
             match &session_err {
-                SessionError::Cache(_) => { tracing::warn!("session cache error during login: {session_err}") }
-                SessionError::Serialization(_) => { tracing::error!("session serialization bug during login: {session_err}") }
+                SessionError::Cache(_) => {
+                    tracing::warn!("session cache error during login: {session_err}")
+                }
+                SessionError::Serialization(_) => {
+                    tracing::error!("session serialization bug during login: {session_err}")
+                }
             }
-            Redirect::to("/login?error=server-error").into_response()
+            api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again.")
         }
         Err(AuthenticationError::PasswordHash(error)) => {
             tracing::error!(?error, "password verification failed");
-            Redirect::to("/login?error=server-error").into_response()
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
         }
     }
 }
@@ -90,10 +100,7 @@ mod tests {
 
     #[test]
     fn validates_login_with_valid_credentials_format() {
-        let request = LoginRequest {
-            email: "member@example.com".to_owned(),
-            password: "long-enough-password".to_owned(),
-        };
+        let request = LoginRequest { email: "member@example.com".to_owned(), password: "long-enough-password".to_owned() };
 
         let validated = request.validate().expect("valid credentials should pass validation");
 
@@ -103,20 +110,14 @@ mod tests {
 
     #[test]
     fn rejects_invalid_email() {
-        let request = LoginRequest {
-            email: "not-an-email".to_owned(),
-            password: "long-enough-password".to_owned(),
-        };
+        let request = LoginRequest { email: "not-an-email".to_owned(), password: "long-enough-password".to_owned() };
 
         assert!(matches!(request.validate(), Err(LoginValidationError::InvalidEmail)));
     }
 
     #[test]
     fn rejects_invalid_password() {
-        let request = LoginRequest {
-            email: "member@example.com".to_owned(),
-            password: "short".to_owned(),
-        };
+        let request = LoginRequest { email: "member@example.com".to_owned(), password: "short".to_owned() };
 
         assert!(matches!(request.validate(), Err(LoginValidationError::InvalidPassword)));
     }
