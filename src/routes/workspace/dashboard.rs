@@ -5,7 +5,7 @@ use askama_web::WebTemplate;
 use axum::response::{IntoResponse, Response};
 
 #[derive(Template, WebTemplate)]
-#[template(path = "protected/dashboard.html")]
+#[template(path = "workspace/dashboard.html")]
 struct DashboardTemplate {
     app_name: &'static str,
     year: u16,

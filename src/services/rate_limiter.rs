@@ -30,7 +30,7 @@ pub struct RateLimiter {
 
 /// IP-based endpoint policies selected when a route is registered.
 ///
-/// Public API routes should choose a policy explicitly so new endpoints are
+/// Anonymous API routes should choose a policy explicitly so new endpoints are
 /// not added without considering their request budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndpointIpPolicy {
