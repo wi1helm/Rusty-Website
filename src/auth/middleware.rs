@@ -183,7 +183,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
     // `Session` remains an internal authentication concern. Downstream
     // handlers receive `AuthenticatedUser` instead, which contains only the
     // identity and organization context they need.
-    let authenticated_user = AuthenticatedUser { member_id: member_with_organization.member.id, organization: AssociatedOrganization { id: member_with_organization.organization.id, name: member_with_organization.organization.name } };
+    let authenticated_user = AuthenticatedUser { member_id: member_with_organization.member.id, organization: AssociatedOrganization { id: member_with_organization.organization.id, name: member_with_organization.organization.name }, role: member_with_organization.member.role };
 
     // Store the authenticated user context in the request's extensions so
     // downstream handlers can extract it without needing to read the session
@@ -211,7 +211,7 @@ mod tests {
     use super::*;
     use crate::storage::{
         cache::{Cache, CacheError},
-        database::{DatabaseError, DatabaseMemberWithOrganization, MemberCredentials, MemberRepository},
+        database::{CreateMemberError, DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, MemberCredentials, MemberRepository, NewMember},
     };
     use async_trait::async_trait;
     use axum::{
@@ -251,6 +251,14 @@ mod tests {
     impl MemberRepository for EmptyMembers {
         async fn find_member_credentials_by_email(&self, _email: &str) -> Result<Option<MemberCredentials>, DatabaseError> {
             Ok(None)
+        }
+
+        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+            Ok(Vec::new())
+        }
+
+        async fn create_member_for_organization(&self, _organization_id: i64, _member: NewMember) -> Result<i64, CreateMemberError> {
+            Ok(1)
         }
 
         async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {

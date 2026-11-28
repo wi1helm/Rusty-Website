@@ -23,10 +23,12 @@ pub use extractor::CurrentUser;
 /// This is intentionally a small request-level context rather than a full
 /// member or organization record. Additional data such as profile information,
 /// settings, or organization members should be loaded separately when needed.
+/// The role is included for centralized organization-membership authorization.
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser {
     pub member_id: i64,
     pub organization: AssociatedOrganization,
+    pub role: crate::storage::database::OrganizationRole,
 }
 
 /// Represents the organization associated with an authenticated member.

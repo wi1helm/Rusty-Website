@@ -111,6 +111,10 @@ pub async fn create(State(context): State<Context>, Json(input): Json<CreationRe
             tracing::error!(?error, "failed to establish signup session");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
+        Err(error) => {
+            tracing::error!(?error, "unexpected registration failure during organization signup");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+        }
     };
 
     with_session_cookie((StatusCode::CREATED, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies)
@@ -166,7 +170,7 @@ mod tests {
 
     #[test]
     fn rejects_slugs_that_match_application_routes() {
-        for name in ["Login", "Create", "Organization", "Dashboard", "Profile", "API", "Images", "Assets"] {
+        for name in ["Login", "Create", "Join", "Organization", "Dashboard", "Profile", "Members", "API", "Images", "Assets"] {
             assert!(crate::routes::is_reserved_organization_slug(&create_slug(name)), "{name} should not produce a usable organization slug");
         }
     }

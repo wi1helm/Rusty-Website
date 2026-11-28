@@ -33,6 +33,15 @@ pub enum CreateOrganizationError {
     Database(#[from] DatabaseError),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum CreateMemberError {
+    #[error("member already exists")]
+    MemberAlreadyExists,
+
+    #[error("database error")]
+    Database(#[from] DatabaseError),
+}
+
 impl From<sqlx::Error> for CreateOrganizationError {
     fn from(error: sqlx::Error) -> Self {
         Self::Database(DatabaseError::Sqlx(error))

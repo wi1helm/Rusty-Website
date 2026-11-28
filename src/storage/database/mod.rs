@@ -5,7 +5,7 @@ mod errors;
 mod mapping;
 pub mod postgres;
 
-pub use errors::{CreateOrganizationError, DatabaseError};
+pub use errors::{CreateMemberError, CreateOrganizationError, DatabaseError};
 
 pub use data::{DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink, OrganizationRole, PositionStatus, ProfileImageType, UpdateProfile};
 
@@ -41,6 +41,10 @@ pub trait MemberRepository: Send + Sync {
     /// Returns `Some(credentials)` if a matching member exists, or `None` if no member is found.
     /// Returns an error if the database operation fails.
     async fn find_member_credentials_by_email(&self, email: &str) -> Result<Option<MemberCredentials>, DatabaseError>;
+    /// Lists members belonging to the specified organization, ordered by join time.
+    async fn find_members_by_organization_id(&self, organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError>;
+    /// Creates a member in an existing organization.
+    async fn create_member_for_organization(&self, organization_id: i64, member: NewMember) -> Result<i64, CreateMemberError>;
     ///
     /// Finds a member by their ID and includes information about their organization.
     ///

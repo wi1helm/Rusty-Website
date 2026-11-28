@@ -15,7 +15,7 @@ pub mod error;
 mod organizations;
 mod profile;
 pub(crate) mod response;
-mod validation;
+pub(crate) mod validation;
 
 #[derive(Clone)]
 pub(crate) struct ApiRequest;

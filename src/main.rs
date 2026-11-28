@@ -45,6 +45,7 @@ pub struct Context {
     pub profile_repository: Arc<dyn storage::database::ProfileRepository>,
     pub position_repository: Arc<dyn storage::database::PositionRepository>,
     pub profile_service: Arc<services::profile::ProfileService>,
+    pub registration_service: Arc<services::registration::RegistrationService>,
     pub public_object_storage: Arc<dyn storage::object::ObjectStorage>,
     pub authenticator: Arc<auth::Authenticator>,
     pub(crate) password_service: Arc<auth::password::PasswordService>,
@@ -76,6 +77,11 @@ impl FromRef<Context> for Arc<dyn storage::database::PositionRepository> {
 impl FromRef<Context> for Arc<services::profile::ProfileService> {
     fn from_ref(context: &Context) -> Self {
         context.profile_service.clone()
+    }
+}
+impl FromRef<Context> for Arc<services::registration::RegistrationService> {
+    fn from_ref(context: &Context) -> Self {
+        context.registration_service.clone()
     }
 }
 impl FromRef<Context> for Arc<dyn storage::object::ObjectStorage> {

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-SCENARIOS=(signup-session login-access profile-update graph-update image-upload)
+SCENARIOS=(signup-session login-access logout-session membership-invitation profile-update graph-update image-upload)
 SCENARIO="${1:-all}"
 if [[ "$#" -gt 1 ]]; then
   echo "Usage: $0 [${SCENARIOS[*]}]" >&2
@@ -40,6 +40,7 @@ export POSTGRES_DB=rusty_test
 export S3_ACCESS_KEY=rusty_integration
 export S3_SECRET_KEY=integration_test_only
 export SQLX_OFFLINE=true
+export TRUSTED_PROXY_CIDRS=127.0.0.1/32
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   PASS_STYLE=$'\033[32m'
@@ -158,9 +159,12 @@ if [[ "$image_content_type" != "image/webp" ]]; then
 fi
 report_pass "S3-backed default image endpoint returned image/webp"
 
+SCENARIO_CLIENT_IP_SUFFIX=1
 run_scenario() {
   local scenario="$1"
   report_section "Scenario: $scenario"
+  export INTEGRATION_CLIENT_IP="192.0.2.${SCENARIO_CLIENT_IP_SUFFIX}"
+  SCENARIO_CLIENT_IP_SUFFIX=$((SCENARIO_CLIENT_IP_SUFFIX + 1))
   bash "$ROOT/scripts/integration-tests/${scenario}.sh"
   report_pass "Scenario completed: $scenario"
 }

@@ -102,7 +102,7 @@ compose_exec exec -T redis redis-cli SET \
   EX 1 >/dev/null
 sleep 2
 
-for route in /dashboard /profile; do
+for route in /dashboard /profile /members; do
   assert_login_redirect missing "$route" GET ''
   assert_login_redirect invalid "$route" GET 'not-a-valid-session'
   assert_login_redirect expired "$route" GET "$EXPIRED_SESSION_ID"

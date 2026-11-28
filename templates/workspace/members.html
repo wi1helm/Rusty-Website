@@ -1,0 +1,82 @@
+{% extends "workspace/base.html" %}
+
+{% block title %}Members - {{ organization_name }}{% endblock %}
+
+{% block site_styles %}
+<link href="/assets/css/members.css" rel="stylesheet">
+{% endblock %}
+
+{% block workspace_content %}
+<section class="members-page">
+
+    {% if show_notice %}
+    <p class="members-notice members-notice-{{ notice_kind }}" role="status">{{ notice_message }}</p>
+    {% endif %}
+
+    <section aria-labelledby="member-list-heading" class="members-panel">
+        <h3 id="member-list-heading">Members</h3>
+        {% if members.is_empty() %}
+        <p class="members-empty">No members found.</p>
+        {% else %}
+        <div class="members-table-wrap">
+            <table class="members-table">
+                <thead>
+                <tr>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Joined</th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for member in members %}
+                <tr>
+                    <td>{{ member.email }}</td>
+                    <td><span class="member-role">{{ member.role }}</span></td>
+                    <td>
+                        <time>{{ member.joined_at }}</time>
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </section>
+
+    {% if can_manage_invitations %}
+    <section aria-labelledby="invitation-heading" class="members-panel invitation-panel">
+        <h3 id="invitation-heading">Invite a member</h3>
+        <p>Enter the email address the recipient must use when joining. No email will be sent; share the code with the
+            intended recipient through a trusted channel. They can redeem it on <a href="/join">the join page</a>.</p>
+
+        <form action="/members/invitations" class="invitation-form" method="post">
+            <label for="invitation-email">Email address</label>
+            <div class="invitation-form-row">
+                <input autocomplete="off" id="invitation-email" maxlength="254" name="email" required type="email">
+                <button type="submit">Create invitation</button>
+            </div>
+        </form>
+
+        <h4>Pending invitations</h4>
+        {% if invitations.is_empty() %}
+        <p class="members-empty">There are no pending invitations.</p>
+        {% else %}
+        <ul class="invitation-list">
+            {% for invitation in invitations %}
+            <li class="invitation-item">
+                <div>
+                    <strong>{{ invitation.email }}</strong>
+                    <p>Expires {{ invitation.expires_at }}</p>
+                </div>
+                <div class="invitation-code-wrap">
+                    <span>Invitation code</span>
+                    <code>{{ invitation.code }}</code>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+    {% endif %}
+</section>
+{% endblock %}

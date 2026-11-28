@@ -1,7 +1,7 @@
-use super::mapping::member::{MemberCredentialsRow, MemberWithOrganizationRow, map_member_credentials, map_member_with_organization};
+use super::mapping::member::{MemberCredentialsRow, MemberRow, MemberWithOrganizationRow, map_member, map_member_credentials, map_member_with_organization};
 use super::{
-    CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePositionConnection, DatabaseProfile, MemberCredentials, MemberRepository, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink, OrganizationRepository, OrganizationRole, PositionRepository,
-    ProfileImageType, ProfileRepository, UpdateProfile,
+    CreateMemberError, CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePositionConnection, DatabaseProfile, MemberCredentials, MemberRepository, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink, OrganizationRepository,
+    OrganizationRole, PositionRepository, ProfileImageType, ProfileRepository, UpdateProfile,
 };
 use crate::storage::database::data::DatabasePosition;
 use crate::storage::database::mapping::position::{PositionRow, map_positions};
@@ -137,6 +137,15 @@ fn map_unique_violation(err: sqlx::Error, mapped: CreateOrganizationError) -> Cr
     CreateOrganizationError::Database(DatabaseError::Sqlx(err))
 }
 
+fn map_member_unique_violation(err: sqlx::Error) -> CreateMemberError {
+    if let sqlx::Error::Database(db_err) = &err {
+        if db_err.code().as_deref() == Some("23505") {
+            return CreateMemberError::MemberAlreadyExists;
+        }
+    }
+    CreateMemberError::Database(DatabaseError::Sqlx(err))
+}
+
 #[async_trait]
 impl OrganizationRepository for PostgresDatabase {
     /// Creates an organization, assigns its owner, and creates its default profile in a single transaction.
@@ -222,6 +231,46 @@ impl MemberRepository for PostgresDatabase {
         };
 
         Ok(Some(map_member_credentials(row)))
+    }
+
+    async fn find_members_by_organization_id(&self, organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+        let rows = sqlx::query_as::<_, MemberRow>(
+            r#"
+            SELECT
+                id,
+                organization_id,
+                email,
+                role,
+                created_at,
+                updated_at
+            FROM organization_members
+            WHERE organization_id = $1
+            ORDER BY created_at ASC, id ASC
+            "#,
+        )
+        .bind(organization_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(map_member).collect()
+    }
+
+    async fn create_member_for_organization(&self, organization_id: i64, member: NewMember) -> Result<i64, CreateMemberError> {
+        let result = sqlx::query_scalar::<_, i64>(
+            r#"
+            INSERT INTO organization_members (organization_id, email, password_hash, role)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id
+            "#,
+        )
+        .bind(organization_id)
+        .bind(member.email)
+        .bind(member.password_hash)
+        .bind(member.role.as_str())
+        .fetch_one(&self.pool)
+        .await;
+
+        result.map_err(map_member_unique_violation)
     }
 
     /// Finds a member by their ID, including their organization.
