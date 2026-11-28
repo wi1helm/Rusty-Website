@@ -1,17 +1,18 @@
 // routes/pages/login.rs
-use crate::api::error::{ApiErrorCode, api_error};
+use crate::Context;
+use crate::api::error::{ApiErrorCode, api_error, rate_limit_error};
 use crate::api::response::ApiRedirectResponse;
 use crate::api::validation::{is_valid_email, is_valid_password};
-use crate::auth::Authenticator;
 use crate::auth::session::SessionError;
 use crate::auth::{AuthenticationError, LoginCredentials};
-use crate::config::CookieConfig;
 use crate::routes::with_session_cookie;
+use axum::extract::ConnectInfo;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::{Json, extract::State};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::net::SocketAddr;
 
 #[derive(Debug)]
 pub enum LoginValidationError {
@@ -45,12 +46,11 @@ impl LoginRequest {
     }
 }
 
-// TODO(AUDIT): [HIGH] Throttle repeated login attempts (AUDIT-001)
-// Problem: The public login handler accepts repeated credential attempts without a rate limit.
-// Impact: Attackers can brute-force credentials and drive expensive password verification work.
-// Suggested fix: Add distributed per-IP/account throttling and alerting without revealing account state.
-// Reference: POST /api/auth/login; Authenticator::login.
-pub async fn login(State(authenticator): State<Arc<Authenticator>>, State(cookies): State<CookieConfig>, Json(input): Json<LoginRequest>) -> impl IntoResponse {
+/// Authenticates a member after the shared IP and IP+email request budgets pass.
+///
+/// Both successful and unsuccessful authentication requests consume their counters. An email
+/// is never blocked globally; the account-specific budget is scoped to the resolved source IP.
+pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(input): Json<LoginRequest>) -> impl IntoResponse {
     let validated = match input.validate() {
         Ok(v) => v,
         Err(LoginValidationError::InvalidEmail) => {
@@ -61,19 +61,21 @@ pub async fn login(State(authenticator): State<Arc<Authenticator>>, State(cookie
         }
     };
 
+    let client_ip = context.rate_limiter.client_ip(peer, headers.get("x-forwarded-for"));
+    if let Err(error) = context.rate_limiter.check_login_ip_account_request(client_ip, &validated.email).await {
+        return rate_limit_error(error);
+    }
+
     let credentials = LoginCredentials { email: validated.email, password: validated.password };
 
-    match authenticator.login(credentials).await {
-        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &cookies),
+    match context.authenticator.login(credentials).await {
+        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies),
         Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::InvalidCredentials, "Incorrect email or password."),
         Err(AuthenticationError::Database(error)) => {
             tracing::error!(?error, "database error during login");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
         }
 
-        // Credentials were correct, but we couldn't establish a session
-        // (e.g. Redis unavailable). The account/credentials are fine —
-        // this is an infrastructure failure, not the user's fault.
         Err(AuthenticationError::Session(session_err)) => {
             match &session_err {
                 SessionError::Cache(_) => {
@@ -83,11 +85,7 @@ pub async fn login(State(authenticator): State<Arc<Authenticator>>, State(cookie
                     tracing::error!("session serialization bug during login: {session_err}")
                 }
             }
-            api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                ApiErrorCode::ServiceUnavailable,
-                "The service is temporarily unavailable. Please try again.",
-            )
+            api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again.")
         }
         Err(AuthenticationError::PasswordHash(error)) => {
             tracing::error!(?error, "password verification failed");

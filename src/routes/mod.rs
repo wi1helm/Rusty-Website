@@ -6,7 +6,7 @@
 //! targets that perform actions like signup/login), and serves static assets.
 
 use crate::config::{CookieConfig, CookieSameSite};
-use crate::{Context, api};
+use crate::{Context, api, services::rate_limiter::EndpointIpPolicy};
 use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -28,9 +28,7 @@ const IMAGES_PATH: &str = "/images/{*key}";
 const ASSETS_PATH: &str = "/assets";
 
 pub(crate) fn is_reserved_organization_slug(slug: &str) -> bool {
-    [public::LOGIN_PATH, public::CREATE_PATH, public::ORGANIZATION_PATH, protected::DASHBOARD_PATH, protected::PROFILE_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH]
-        .iter()
-        .any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
+    [public::LOGIN_PATH, public::CREATE_PATH, public::ORGANIZATION_PATH, protected::DASHBOARD_PATH, protected::PROFILE_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH].iter().any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
 }
 
 /// Builds the complete application router.
@@ -46,10 +44,10 @@ pub fn router(context: Context) -> Router {
         // Impact: Users on shared devices cannot revoke their session and remain authenticated until expiry.
         // Suggested fix: Add a same-origin POST logout handler that deletes the session and expires the cookie.
         // Reference: src/auth/session.rs; protected navigation; session TTL is 24 hours.
-        .merge(public::router())
+        .merge(public::router(context.rate_limiter.clone()))
         .merge(protected::router(context.clone()))
         .nest(API_PATH, api::router(context.clone()))
-        .route(IMAGES_PATH, get(images::get_image))
+        .route(IMAGES_PATH, crate::middleware::rate_limit::ip_limited(get(images::get_image), context.rate_limiter.clone(), EndpointIpPolicy::PublicResourceRead))
         .route_service("/favicon.ico", ServeFile::new("static/favicon.svg"))
         // Expose the local `static/` directory as `/assets/*` over HTTP.
         // The URL path is intentionally `/assets` rather than `/static` so the
@@ -83,9 +81,7 @@ async fn normalize_browser_errors(request: Request, next: Next) -> Response {
     let response = next.run(request).await;
 
     if !is_api_request && wants_html && (response.status().is_client_error() || response.status().is_server_error()) {
-        if response.status() == StatusCode::NOT_FOUND
-            && response.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|content_type| content_type.starts_with("text/html"))
-        {
+        if response.status() == StatusCode::NOT_FOUND && response.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).is_some_and(|content_type| content_type.starts_with("text/html")) {
             return response;
         }
 
@@ -138,13 +134,7 @@ fn request_origin(request: &Request) -> Option<url::Origin> {
         return None;
     }
 
-    let authority = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .or_else(|| request.uri().authority().map(|authority| authority.as_str()))?
-        .parse::<axum::http::uri::Authority>()
-        .ok()?;
+    let authority = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).or_else(|| request.uri().authority().map(|authority| authority.as_str()))?.parse::<axum::http::uri::Authority>().ok()?;
 
     let target = Url::parse(&format!("{scheme}://{authority}")).ok()?;
     Some(target.origin())
@@ -154,9 +144,7 @@ async fn add_security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data: blob:; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
-        ),
+        HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data: blob:; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"),
     );
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
