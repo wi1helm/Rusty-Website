@@ -50,6 +50,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 ### 4. Pre-production requirements
 
 - Decide whether distributed signup automation requires email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism. Keep this decision visible and do not treat per-IP/per-email limits as sufficient.
+- Decide before production whether organizations must be verified and what evidence is acceptable for the supported countries and organization types. Email ownership alone does not establish authority to represent an organization; see `docs/registration-and-verification.md` for the proposed registration/join boundaries.
 - Validate Redis access controls and trusted-proxy topology in the deployment; run the current integration/security checks against the release configuration.
 
 ## Other current findings

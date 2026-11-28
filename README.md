@@ -133,6 +133,7 @@ The script removes only that project's containers and volumes on exit; it does n
 ## Known limitations and follow-ups
 
 - **Legacy credentials:** Passwords are now hashed with Argon2 and verified against the stored hash. Any accounts created by an earlier plaintext-password implementation will need a password reset or a safe migration before those users can log in.
+- **Registration and verification:** Organization creation currently creates the organization and its initial owner, then signs the owner in; it does not verify email ownership or whether the organization is legitimate. See [the registration design note](docs/registration-and-verification.md) for the current model, the reason the workflow is a function today, and recommendations for future join and verification flows. Decide the required anti-automation and organization-verification policies before production.
 - **Session logout:** There is no logout route, although the session manager can delete a session. Sessions currently expire after 24 hours; add a route that deletes the server-side session and clears the browser cookie.
 - **Database rollback:** The eight current SQLx migrations have no corresponding down migrations, so `sqlx migrate revert` cannot roll them back.
 - **Developer onboarding:** `.env.example` provides placeholder settings; copy it to a local `.env.dev` or `.env.staging` and replace values as needed. Local environment files remain ignored so real credentials are not committed.

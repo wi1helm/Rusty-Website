@@ -3,6 +3,11 @@ use crate::auth::session::Session;
 use crate::auth::{AuthenticationError, Authenticator};
 use crate::storage::database::{CreateOrganizationError, NewMember, NewOrganization, OrganizationRepository, OrganizationRole};
 
+// TODO(FUTURE REGISTRATION): This module currently has one real signup use case, exposed as a
+// function because its dependencies are only needed for that call. Before adding join flows or
+// verification, design a RegistrationService that owns those workflows and explicit pending,
+// verified, and approved states. See docs/registration-and-verification.md; do not treat email
+// ownership as proof that someone is authorized to represent a particular organization.
 pub enum RegistrationError {
     PasswordHash(String),
     Organization(CreateOrganizationError),
