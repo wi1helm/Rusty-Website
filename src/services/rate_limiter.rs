@@ -15,6 +15,12 @@ use crate::{
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Owns rate-limit policy selection, HMAC identifiers, and atomic shared-cache counters.
+///
+/// Callers select an endpoint policy or an identity-specific request policy; all counters
+/// represent requests, not failed password checks. Counters increment immediately and use
+/// fixed expiry from their first request. Cache failures are returned to callers, which fail
+/// closed with HTTP 503; exceeded limits are returned as HTTP 429 with `Retry-After`.
 pub struct RateLimiter {
     cache: Arc<dyn Cache>,
     config: RateLimitConfig,
@@ -22,65 +28,68 @@ pub struct RateLimiter {
     trusted_proxies: Vec<TrustedProxyNetwork>,
 }
 
+/// IP-based endpoint policies selected when a route is registered.
+///
+/// Public API routes should choose a policy explicitly so new endpoints are
+/// not added without considering their request budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointIpPolicy {
+    /// Bounds all login requests from one resolved client IP before body parsing.
+    Login,
+    /// Bounds organization-creation requests from one resolved client IP.
+    Signup,
+    /// Bounds expensive anonymous profile and image reads from one client IP.
+    PublicResourceRead,
+}
+
+/// A Redis counter policy that identifies which requests share a budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateLimitPolicy {
+    /// All login requests from a client IP.
     LoginIp,
-    LoginAccount,
+    /// Login requests for one exact email address from one client IP.
     LoginIpAccount,
+    /// Signup requests from a client IP within the shorter signup window.
     SignupIp,
+    /// Signup requests for one exact email address.
     SignupEmail,
+    /// Signup requests from a client IP within the 24-hour expiry window.
     SignupDailyIp,
+    /// Expensive anonymous profile and image reads from a client IP.
+    PublicResourceReadIp,
 }
 
 impl RateLimitPolicy {
     fn key_name(self) -> &'static str {
         match self {
             Self::LoginIp => "login:ip",
-            Self::LoginAccount => "login:account",
             Self::LoginIpAccount => "login:ip-account",
             Self::SignupIp => "signup:ip-hour",
             Self::SignupEmail => "signup:email-hour",
             Self::SignupDailyIp => "signup:ip-day",
+            Self::PublicResourceReadIp => "public:resource-read:ip",
         }
     }
 }
 
+/// Rate-limit failures translated by API and page middleware into HTTP responses.
 #[derive(Debug, thiserror::Error)]
 pub enum RateLimitError {
+    /// Redis could not apply the atomic counter update; callers fail closed.
     #[error("rate limiting infrastructure is unavailable")]
     Unavailable,
+    /// The request increment exceeded the configured budget.
     #[error("rate limit exceeded")]
     Exceeded { policy: RateLimitPolicy, retry_after: Duration },
 }
 
-pub struct LoginAccountReservation {
-    cache: Arc<dyn Cache>,
-    key: String,
-    attempt_number: u64,
-}
-
-impl LoginAccountReservation {
-    /// Commits this provisional slot as a failed credential attempt.
-    pub fn record_failure(self) -> Duration {
-        let exponent = self.attempt_number.saturating_sub(1).min(5) as u32;
-        Duration::from_millis(100 * 2u64.pow(exponent))
-    }
-
-    /// Releases the provisional slot for successful logins and infrastructure errors.
-    pub async fn release(self) -> Result<(), RateLimitError> {
-        self.cache.decrement(&self.key).await.map_err(|error| {
-            tracing::error!(?error, "Redis rate-limiter release failed");
-            RateLimitError::Unavailable
-        })
-    }
-}
-
 impl RateLimiter {
+    /// Creates a limiter using the shared cache, configured budgets, and proxy trust policy.
     pub fn new(cache: Arc<dyn Cache>, config: RateLimitConfig, hmac_key: String, trusted_proxies: Vec<TrustedProxyNetwork>) -> Self {
         Self { cache, config, hmac_key: hmac_key.into_bytes(), trusted_proxies }
     }
 
-    /// Uses forwarded client addresses only when the immediate network peer is explicitly trusted.
+    /// Resolves the client IP, trusting forwarded addresses only from configured proxy peers.
     pub fn client_ip(&self, peer: SocketAddr, forwarded_for: Option<&HeaderValue>) -> IpAddr {
         if !self.trusted_proxies.iter().any(|network| network.contains(peer.ip())) {
             return peer.ip();
@@ -106,41 +115,45 @@ impl RateLimiter {
         peer.ip()
     }
 
-    pub async fn check_login_request(&self, ip: IpAddr, email: &str) -> Result<(), RateLimitError> {
-        self.check_login_ip_request(ip).await?;
-        self.check_login_ip_account_request(ip, email).await
+    /// Applies the IP policy explicitly selected for an endpoint.
+    ///
+    /// Each check increments its counter immediately. Redis failures are returned as
+    /// `Unavailable` and the caller fails closed with HTTP 503; exceeded budgets return
+    /// `Exceeded` and become HTTP 429. Composite endpoint policies are checked separately,
+    /// so a successful earlier check remains consumed if a later check rejects the request.
+    pub async fn check_endpoint_ip_request(&self, policy: EndpointIpPolicy, ip: IpAddr) -> Result<(), RateLimitError> {
+        match policy {
+            EndpointIpPolicy::Login => self.check_login_ip_request(ip).await,
+            EndpointIpPolicy::Signup => self.check_signup_ip_request(ip).await,
+            EndpointIpPolicy::PublicResourceRead => self.check_public_resource_read_request(ip).await,
+        }
     }
 
+    /// Counts every request from this IP that reaches login IP middleware, before body parsing.
     pub async fn check_login_ip_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
         self.increment(RateLimitPolicy::LoginIp, &ip.to_string(), self.config.login_ip_limit, self.config.login_ip_window).await
     }
 
+    /// Counts login requests for an exact email from this IP; it never blocks the email globally.
     pub async fn check_login_ip_account_request(&self, ip: IpAddr, email: &str) -> Result<(), RateLimitError> {
         self.increment(RateLimitPolicy::LoginIpAccount, &format!("{ip}\0{email}"), self.config.login_ip_account_limit, self.config.login_ip_account_window).await
     }
 
-    /// Reserves one account attempt before authentication, so concurrent requests cannot
-    /// all pass the failed-attempt threshold. Call `record_failure` for invalid credentials,
-    /// or `release` for success and infrastructure failures.
-    pub async fn reserve_login_account(self: &Arc<Self>, email: &str) -> Result<LoginAccountReservation, RateLimitError> {
-        let key = self.key(RateLimitPolicy::LoginAccount, email);
-        let (attempt_number, _) = self.increment_key(&key, self.config.login_account_limit, self.config.login_account_window, RateLimitPolicy::LoginAccount).await?;
-        Ok(LoginAccountReservation { cache: self.cache.clone(), key, attempt_number })
-    }
-
-    pub async fn check_signup_attempt(&self, ip: IpAddr, email: &str) -> Result<(), RateLimitError> {
-        self.check_signup_ip_request(ip).await?;
-        self.check_signup_email_attempt(email).await
-    }
-
+    /// Counts the hourly and 24-hour signup request budgets for the resolved source IP.
     pub async fn check_signup_ip_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
         self.increment(RateLimitPolicy::SignupIp, &ip.to_string(), self.config.signup_ip_limit, self.config.signup_ip_window).await?;
         self.increment(RateLimitPolicy::SignupDailyIp, &ip.to_string(), self.config.signup_daily_ip_limit, self.config.signup_daily_ip_window).await
     }
 
-    pub async fn check_signup_email_attempt(&self, email: &str) -> Result<(), RateLimitError> {
+    /// Counts signup requests for the exact submitted email before password hashing or writes.
+    pub async fn check_signup_email_request(&self, email: &str) -> Result<(), RateLimitError> {
         self.increment(RateLimitPolicy::SignupEmail, email, self.config.signup_email_limit, self.config.signup_email_window).await?;
         Ok(())
+    }
+
+    /// Counts anonymous profile and image reads that can trigger database or object-store work.
+    pub async fn check_public_resource_read_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::PublicResourceReadIp, &ip.to_string(), self.config.public_read_ip_limit, self.config.public_read_ip_window).await
     }
 
     async fn increment(&self, policy: RateLimitPolicy, identifier: &str, limit: u64, window: Duration) -> Result<(), RateLimitError> {
@@ -223,18 +236,6 @@ mod tests {
             entry.0 += 1;
             Ok((entry.0, entry.1.saturating_duration_since(now)))
         }
-
-        async fn decrement(&self, key: &str) -> Result<(), CacheError> {
-            self.check_failure()?;
-            let mut values = self.values.lock().unwrap();
-            if let Some((count, _)) = values.get_mut(key) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    values.remove(key);
-                }
-            }
-            Ok(())
-        }
     }
 
     impl MemoryCache {
@@ -249,8 +250,6 @@ mod tests {
             RateLimitConfig {
                 login_ip_limit: 100,
                 login_ip_window: Duration::from_secs(60),
-                login_account_limit: 5,
-                login_account_window: Duration::from_secs(300),
                 login_ip_account_limit: 5,
                 login_ip_account_window: Duration::from_secs(300),
                 signup_ip_limit: 5,
@@ -259,6 +258,8 @@ mod tests {
                 signup_email_window: Duration::from_secs(3600),
                 signup_daily_ip_limit: 20,
                 signup_daily_ip_window: Duration::from_secs(86400),
+                public_read_ip_limit: 120,
+                public_read_ip_window: Duration::from_secs(60),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
@@ -270,11 +271,10 @@ mod tests {
         let cache = Arc::new(MemoryCache::default());
         let limiter = limiter(cache);
 
-        for index in 0..5 {
-            let email = format!("member{index}@example.com");
-            limiter.check_signup_attempt("192.0.2.1".parse().unwrap(), &email).await.unwrap();
+        for _ in 0..5 {
+            limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
         }
-        let error = limiter.check_signup_attempt("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap_err();
+        let error = limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap_err();
 
         assert!(matches!(error, RateLimitError::Exceeded { policy: RateLimitPolicy::SignupIp, .. }));
     }
@@ -284,21 +284,24 @@ mod tests {
         let limiter = limiter(Arc::new(MemoryCache::default()));
 
         for ip in ["192.0.2.1", "192.0.2.2", "192.0.2.3"] {
-            limiter.check_signup_attempt(ip.parse().unwrap(), "one@example.com").await.unwrap();
+            limiter.check_signup_ip_request(ip.parse().unwrap()).await.unwrap();
+            limiter.check_signup_email_request("one@example.com").await.unwrap();
         }
-        assert!(matches!(limiter.check_signup_attempt("192.0.2.4".parse().unwrap(), "one@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::SignupEmail, .. })));
-        limiter.check_signup_attempt("192.0.2.4".parse().unwrap(), "two@example.com").await.unwrap();
+        assert!(matches!(limiter.check_signup_email_request("one@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::SignupEmail, .. })));
+        limiter.check_signup_email_request("two@example.com").await.unwrap();
     }
 
     #[tokio::test]
-    async fn failed_account_attempts_are_shared_across_ips_and_success_releases_reservation() {
+    async fn login_account_budget_is_scoped_to_the_ip_and_email_pair() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
+        let first_ip = "192.0.2.1".parse().unwrap();
+        let second_ip = "192.0.2.2".parse().unwrap();
 
         for _ in 0..5 {
-            limiter.reserve_login_account("same@example.com").await.unwrap().record_failure();
+            limiter.check_login_ip_account_request(first_ip, "same@example.com").await.unwrap();
         }
-        assert!(matches!(limiter.reserve_login_account("same@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::LoginAccount, .. })));
-        limiter.reserve_login_account("different@example.com").await.unwrap().release().await.unwrap();
+        assert!(matches!(limiter.check_login_ip_account_request(first_ip, "same@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::LoginIpAccount, .. })));
+        limiter.check_login_ip_account_request(second_ip, "same@example.com").await.unwrap();
     }
 
     #[tokio::test]
@@ -310,7 +313,7 @@ mod tests {
         let mut tasks = Vec::new();
         for _ in 0..32 {
             let limiter = limits.clone();
-            tasks.push(tokio::spawn(async move { limiter.check_login_request("192.0.2.5".parse().unwrap(), "same@example.com").await.is_ok() }));
+            tasks.push(tokio::spawn(async move { limiter.check_login_ip_account_request("192.0.2.5".parse().unwrap(), "same@example.com").await.is_ok() }));
         }
         let mut accepted = 0;
         for task in tasks {
@@ -328,8 +331,6 @@ mod tests {
             RateLimitConfig {
                 login_ip_limit: 1,
                 login_ip_window: Duration::from_millis(20),
-                login_account_limit: 1,
-                login_account_window: Duration::from_secs(1),
                 login_ip_account_limit: 1,
                 login_ip_account_window: Duration::from_millis(20),
                 signup_ip_limit: 1,
@@ -338,14 +339,16 @@ mod tests {
                 signup_email_window: Duration::from_secs(1),
                 signup_daily_ip_limit: 1,
                 signup_daily_ip_window: Duration::from_secs(1),
+                public_read_ip_limit: 1,
+                public_read_ip_window: Duration::from_secs(1),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
         ));
 
-        limiter.check_login_request("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
+        limiter.check_login_ip_account_request("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
         tokio::time::sleep(Duration::from_millis(30)).await;
-        limiter.check_login_request("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
+        limiter.check_login_ip_account_request("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
     }
 
     #[tokio::test]
@@ -354,7 +357,18 @@ mod tests {
         cache.fail.store(true, Ordering::Relaxed);
         let limiter = limiter(cache);
 
-        assert!(matches!(limiter.check_signup_attempt("192.0.2.1".parse().unwrap(), "one@example.com").await, Err(RateLimitError::Unavailable)));
+        assert!(matches!(limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await, Err(RateLimitError::Unavailable)));
+    }
+
+    #[tokio::test]
+    async fn endpoint_policy_dispatches_public_reads_to_their_shared_budget() {
+        let config = RateLimitConfig { public_read_ip_limit: 1, ..RateLimitConfig::default() };
+        let limiter = RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new());
+        let ip = "192.0.2.9".parse().unwrap();
+
+        limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicResourceRead, ip).await.unwrap();
+
+        assert!(matches!(limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicResourceRead, ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::PublicResourceReadIp, .. })));
     }
 
     #[tokio::test]
@@ -362,17 +376,14 @@ mod tests {
         let limiter = limiter(Arc::new(MemoryCache::default()));
 
         for _ in 0..4 {
-            limiter.check_login_request("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
+            limiter.check_login_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
         }
-        limiter.check_signup_attempt("192.0.2.1".parse().unwrap(), "one@example.com").await.unwrap();
+        limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
     }
 
     #[tokio::test]
     async fn signup_daily_ip_budget_is_independent_of_the_hourly_budget() {
-        let mut config = RateLimitConfig::default();
-        config.signup_ip_limit = 100;
-        config.signup_email_limit = 100;
-        config.signup_daily_ip_limit = 2;
+        let config = RateLimitConfig { signup_ip_limit: 100, signup_email_limit: 100, signup_daily_ip_limit: 2, ..RateLimitConfig::default() };
         let limiter = Arc::new(RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new()));
         let ip = "192.0.2.8".parse().unwrap();
 
@@ -382,21 +393,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concurrent_account_reservations_cannot_exceed_the_failed_attempt_limit() {
+    async fn concurrent_login_requests_cannot_exceed_the_ip_account_limit() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
         let mut tasks = Vec::new();
 
         for _ in 0..32 {
             let limiter = limiter.clone();
-            tasks.push(tokio::spawn(async move {
-                match limiter.reserve_login_account("same@example.com").await {
-                    Ok(reservation) => {
-                        reservation.record_failure();
-                        true
-                    }
-                    Err(_) => false,
-                }
-            }));
+            tasks.push(tokio::spawn(async move { limiter.check_login_ip_account_request("192.0.2.5".parse().unwrap(), "same@example.com").await.is_ok() }));
         }
 
         let mut accepted = 0;
@@ -409,9 +412,9 @@ mod tests {
     #[test]
     fn account_keys_do_not_contain_raw_email_addresses() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
-        let key = limiter.key(RateLimitPolicy::LoginAccount, "private@example.com");
+        let key = limiter.key(RateLimitPolicy::LoginIpAccount, "192.0.2.1\0private@example.com");
 
-        assert!(key.starts_with("rate-limit:v1:login:account:"));
+        assert!(key.starts_with("rate-limit:v1:login:ip-account:"));
         assert!(!key.contains("private@example.com"));
     }
 
@@ -422,8 +425,6 @@ mod tests {
             RateLimitConfig {
                 login_ip_limit: 1,
                 login_ip_window: Duration::from_secs(1),
-                login_account_limit: 1,
-                login_account_window: Duration::from_secs(1),
                 login_ip_account_limit: 1,
                 login_ip_account_window: Duration::from_secs(1),
                 signup_ip_limit: 1,
@@ -432,6 +433,8 @@ mod tests {
                 signup_email_window: Duration::from_secs(1),
                 signup_daily_ip_limit: 1,
                 signup_daily_ip_window: Duration::from_secs(1),
+                public_read_ip_limit: 1,
+                public_read_ip_window: Duration::from_secs(1),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             vec!["10.0.0.0/8".parse().unwrap()],

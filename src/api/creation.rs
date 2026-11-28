@@ -56,11 +56,14 @@ impl CreationRequest {
         Ok(validated)
     }
 }
-// TODO(AUDIT): [MEDIUM] Limit automated organization creation (AUDIT-002)
-// Problem: Public signup has no rate limit or anti-automation control and creates persistent records.
-// Impact: Automated signups can consume database and password-hashing resources.
-// Suggested fix: Apply shared signup throttles and abuse controls before creating records.
-// Reference: POST /api/organizations/create; signup.
+// TODO(PRE-PRODUCTION): Distinct IP addresses and email addresses can bypass the current
+// per-IP and per-email budgets. Distributed signup automation is reduced, not prevented.
+// Before production, decide whether email verification, abuse monitoring, signup restrictions,
+// or another anti-automation mechanism is necessary.
+/// Creates an organization after source-IP and exact-email signup request budgets pass.
+///
+/// The service checks run before password hashing and database writes. Every request reaching
+/// a check consumes its counter regardless of whether registration ultimately succeeds.
 pub async fn create(State(context): State<Context>, Json(input): Json<CreationRequest>) -> impl IntoResponse {
     let validated = match input.validate() {
         Ok(v) => v,
@@ -83,7 +86,7 @@ pub async fn create(State(context): State<Context>, Json(input): Json<CreationRe
         return api_error(StatusCode::BAD_REQUEST, "invalid-slug", "That organization name uses a reserved URL. Please choose another name.");
     }
 
-    if let Err(error) = context.rate_limiter.check_signup_email_attempt(&validated.email).await {
+    if let Err(error) = context.rate_limiter.check_signup_email_request(&validated.email).await {
         return rate_limit_error(error);
     }
 

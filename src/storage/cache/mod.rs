@@ -18,9 +18,12 @@ pub trait Cache: Send + Sync {
 
     async fn delete(&self, key: &str) -> Result<(), CacheError>;
 
-    /// Atomically increments a counter and attaches its expiry on first use.
+    /// Atomically increments a counter and attaches a fixed expiry on first use.
+    ///
+    /// The counter expires after `ttl` measured from its first request; later increments do
+    /// not extend that expiry. This is a fixed window, not a rolling or calendar window.
+    /// A rolling window would count requests in the preceding duration, while a calendar
+    /// window would reset at a defined boundary such as midnight. TODO: Reconsider rolling
+    /// semantics only if observed abuse patterns justify their added complexity.
     async fn increment_with_expiry(&self, key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError>;
-
-    /// Atomically decrements a reserved counter, deleting it when it reaches zero.
-    async fn decrement(&self, key: &str) -> Result<(), CacheError>;
 }

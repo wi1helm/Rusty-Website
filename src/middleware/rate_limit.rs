@@ -4,30 +4,38 @@ use axum::{
     extract::{ConnectInfo, Request, State},
     middleware::Next,
     response::Response,
+    routing::MethodRouter,
 };
 
 use crate::{
     api::error::{api_error, rate_limit_error},
-    services::rate_limiter::RateLimiter,
+    services::rate_limiter::{EndpointIpPolicy, RateLimiter},
 };
 
-pub(crate) async fn login_ip_limit(State(limiter): State<Arc<RateLimiter>>, request: Request, next: Next) -> Response {
-    enforce_ip_limit(limiter, request, next, false).await
+/// A required IP policy attached when a public endpoint is registered.
+#[derive(Clone)]
+struct IpLimitState {
+    limiter: Arc<RateLimiter>,
+    policy: EndpointIpPolicy,
 }
 
-pub(crate) async fn signup_ip_limit(State(limiter): State<Arc<RateLimiter>>, request: Request, next: Next) -> Response {
-    enforce_ip_limit(limiter, request, next, true).await
+/// Adds a service-owned IP rate-limit policy to a route before handler extraction.
+pub(crate) fn ip_limited<S>(route: MethodRouter<S>, limiter: Arc<RateLimiter>, policy: EndpointIpPolicy) -> MethodRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    route.route_layer(axum::middleware::from_fn_with_state(IpLimitState { limiter, policy }, enforce_ip_limit))
 }
 
-async fn enforce_ip_limit(limiter: Arc<RateLimiter>, request: Request, next: Next, signup: bool) -> Response {
+/// Applies the route's IP policy before the request body is deserialized.
+async fn enforce_ip_limit(State(state): State<IpLimitState>, request: Request, next: Next) -> Response {
     let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
         tracing::error!("client socket address unavailable for public rate limiting");
         return api_error(axum::http::StatusCode::SERVICE_UNAVAILABLE, "service-unavailable", "The service is temporarily unavailable. Please try again.");
     };
 
-    let ip = limiter.client_ip(*peer, request.headers().get("x-forwarded-for"));
-    let result = if signup { limiter.check_signup_ip_request(ip).await } else { limiter.check_login_ip_request(ip).await };
-    if let Err(error) = result {
+    let ip = state.limiter.client_ip(*peer, request.headers().get("x-forwarded-for"));
+    if let Err(error) = state.limiter.check_endpoint_ip_request(state.policy, ip).await {
         return rate_limit_error(error);
     }
 

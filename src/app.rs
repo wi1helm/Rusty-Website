@@ -200,7 +200,7 @@ mod tests {
         },
         time::{Duration, Instant},
     };
-use tower::ServiceExt;
+    use tower::ServiceExt;
 
     #[derive(Default)]
     struct FakeDependencies {
@@ -313,21 +313,6 @@ use tower::ServiceExt;
             cache.insert(key.to_owned(), (count.to_string().into_bytes(), expires_at));
             Ok((count, expires_at.saturating_duration_since(now)))
         }
-
-        async fn decrement(&self, key: &str) -> Result<(), CacheError> {
-            self.check_cache()?;
-            let mut cache = self.cache.lock().unwrap();
-            let Some((value, expires_at)) = cache.get(key).cloned() else {
-                return Ok(());
-            };
-            let count = std::str::from_utf8(&value).ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or_default().saturating_sub(1);
-            if count == 0 {
-                cache.remove(key);
-            } else {
-                cache.insert(key.to_owned(), (count.to_string().into_bytes(), expires_at));
-            }
-            Ok(())
-        }
     }
 
     impl FakeDependencies {
@@ -365,7 +350,7 @@ use tower::ServiceExt;
             cache: fake.clone(),
             object_storage: fake.clone(),
             cookies: CookieConfig { secure: false, http_only: true, same_site: CookieSameSite::Lax },
-            rate_limits: crate::config::RateLimitConfig::default(),
+            rate_limits: crate::config::RateLimitConfig { public_read_ip_limit: 2, ..crate::config::RateLimitConfig::default() },
             rate_limit_hmac_key: "unit tests use a non-production hmac key".to_owned(),
             trusted_proxies: Vec::new(),
             argon2_max_concurrency: 1,
@@ -456,23 +441,26 @@ use tower::ServiceExt;
     }
 
     #[tokio::test]
-    async fn repeated_failed_logins_are_throttled_across_client_ips_before_authentication() {
+    async fn repeated_login_requests_are_limited_per_client_ip_and_account() {
         let (app, fake) = test_router_with_dependencies();
 
-        for attempt in 1..=5 {
-            let response = app.clone().oneshot(login_request("shared@example.com", "wrong-password", &format!("198.51.100.{attempt}"))).await.unwrap();
+        for _ in 0..5 {
+            let response = app.clone().oneshot(login_request("shared@example.com", "wrong-password", "198.51.100.1")).await.unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
 
-        let response = app.clone().oneshot(login_request("shared@example.com", "wrong-password", "198.51.100.6")).await.unwrap();
+        let response = app.clone().oneshot(login_request("shared@example.com", "wrong-password", "198.51.100.1")).await.unwrap();
 
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(response.headers().contains_key(header::RETRY_AFTER));
         assert_eq!(fake.login_calls.load(Ordering::SeqCst), 5, "throttled request must not reach credential lookup");
+
+        let other_ip = app.oneshot(login_request("shared@example.com", "wrong-password", "198.51.100.2")).await.unwrap();
+        assert_eq!(other_ip.status(), StatusCode::UNAUTHORIZED, "the same email remains usable from a different IP");
     }
 
     #[tokio::test]
-    async fn successful_login_does_not_consume_a_failed_account_attempt() {
+    async fn successful_and_failed_logins_both_consume_the_ip_account_budget() {
         let (app, fake) = test_router_with_dependencies();
         let password = "a-correct-password";
         let password_service = crate::auth::password::PasswordService::new(1);
@@ -482,17 +470,50 @@ use tower::ServiceExt;
         let success = app.clone().oneshot(login_request("known@example.com", password, "192.0.2.10")).await.unwrap();
         assert_eq!(success.status(), StatusCode::OK);
 
-        for attempt in 1..=5 {
-            let response = app.clone().oneshot(login_request("known@example.com", "wrong-password", &format!("192.0.2.{}", 10 + attempt))).await.unwrap();
+        for _ in 0..4 {
+            let response = app.clone().oneshot(login_request("known@example.com", "wrong-password", "192.0.2.10")).await.unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
 
-        let response = app.clone().oneshot(login_request("known@example.com", "wrong-password", "192.0.2.20")).await.unwrap();
+        let response = app.clone().oneshot(login_request("known@example.com", password, "192.0.2.10")).await.unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]
-    async fn database_failures_do_not_count_as_failed_password_attempts() {
+    async fn repeated_login_attempts_from_one_ip_do_not_block_success_from_another_ip() {
+        let (app, fake) = test_router_with_dependencies();
+        let password = "a-correct-password";
+        let password_service = crate::auth::password::PasswordService::new(1);
+        let password_hash = password_service.hash_password(password.to_owned()).await.unwrap();
+        *fake.login_credentials.lock().unwrap() = Some(MemberCredentials { member_id: 7, password_hash });
+
+        for _ in 0..5 {
+            let response = app.clone().oneshot(login_request("known@example.com", "wrong-password", "192.0.2.10")).await.unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        let response = app.oneshot(login_request("known@example.com", password, "192.0.2.11")).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn anonymous_profile_gets_use_the_explicit_public_resource_budget() {
+        let app = test_router();
+
+        for _ in 0..2 {
+            let request = with_peer(Request::builder().uri("/unknown-public-profile").body(Body::empty()).unwrap(), "203.0.113.70");
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_ne!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        let request = with_peer(Request::builder().uri("/another-public-profile").body(Body::empty()).unwrap(), "203.0.113.70");
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn database_failures_consume_the_login_request_budget() {
         let (app, fake) = test_router_with_dependencies();
         fake.login_database_unavailable.store(true, Ordering::SeqCst);
 
@@ -500,12 +521,12 @@ use tower::ServiceExt;
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         fake.login_database_unavailable.store(false, Ordering::SeqCst);
 
-        for attempt in 1..=5 {
-            let response = app.clone().oneshot(login_request("member@example.com", "wrong-password", &format!("192.0.2.{}", 40 + attempt))).await.unwrap();
+        for _ in 0..4 {
+            let response = app.clone().oneshot(login_request("member@example.com", "wrong-password", "192.0.2.40")).await.unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
 
-        let response = app.clone().oneshot(login_request("member@example.com", "wrong-password", "192.0.2.46")).await.unwrap();
+        let response = app.clone().oneshot(login_request("member@example.com", "wrong-password", "192.0.2.40")).await.unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 

@@ -45,11 +45,10 @@ impl LoginRequest {
     }
 }
 
-// TODO(AUDIT): [HIGH] Throttle repeated login attempts (AUDIT-001)
-// Problem: The public login handler accepts repeated credential attempts without a rate limit.
-// Impact: Attackers can brute-force credentials and drive expensive password verification work.
-// Suggested fix: Add distributed per-IP/account throttling and alerting without revealing account state.
-// Reference: POST /api/auth/login; Authenticator::login.
+/// Authenticates a member after the shared IP and IP+email request budgets pass.
+///
+/// Both successful and unsuccessful authentication requests consume their counters. An email
+/// is never blocked globally; the account-specific budget is scoped to the resolved source IP.
 pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(input): Json<LoginRequest>) -> impl IntoResponse {
     let validated = match input.validate() {
         Ok(v) => v,
@@ -66,39 +65,17 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
         return rate_limit_error(error);
     }
 
-    let reservation = match context.rate_limiter.reserve_login_account(&validated.email).await {
-        Ok(reservation) => reservation,
-        Err(error) => return rate_limit_error(error),
-    };
     let credentials = LoginCredentials { email: validated.email, password: validated.password };
 
     match context.authenticator.login(credentials).await {
-        Ok(session) => {
-            if let Err(error) = reservation.release().await {
-                return rate_limit_error(error);
-            }
-            with_session_cookie((StatusCode::OK, Json(ApiSuccessResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies)
-        }
-        Err(AuthenticationError::InvalidCredentials) => {
-            let backoff = reservation.record_failure();
-            tokio::time::sleep(backoff).await;
-            api_error(StatusCode::UNAUTHORIZED, "invalid-credentials", "Incorrect email or password.")
-        }
+        Ok(session) => with_session_cookie((StatusCode::OK, Json(ApiSuccessResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies),
+        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, "invalid-credentials", "Incorrect email or password."),
         Err(AuthenticationError::Database(error)) => {
-            if let Err(error) = reservation.release().await {
-                return rate_limit_error(error);
-            }
             tracing::error!(?error, "database error during login");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.")
         }
 
-        // Credentials were correct, but we couldn't establish a session
-        // (e.g. Redis unavailable). The account/credentials are fine —
-        // this is an infrastructure failure, not the user's fault.
         Err(AuthenticationError::Session(session_err)) => {
-            if let Err(error) = reservation.release().await {
-                return rate_limit_error(error);
-            }
             match &session_err {
                 SessionError::Cache(_) => {
                     tracing::warn!("session cache error during login: {session_err}")
@@ -110,9 +87,6 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
             api_error(StatusCode::SERVICE_UNAVAILABLE, "service-unavailable", "The service is temporarily unavailable. Please try again.")
         }
         Err(AuthenticationError::PasswordHash(error)) => {
-            if let Err(error) = reservation.release().await {
-                return rate_limit_error(error);
-            }
             tracing::error!(?error, "password verification failed");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "server-error", "Something went wrong. Please try again.")
         }

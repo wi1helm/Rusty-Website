@@ -236,10 +236,6 @@ mod tests {
         async fn increment_with_expiry(&self, _key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError> {
             Ok((1, ttl))
         }
-
-        async fn decrement(&self, _key: &str) -> Result<(), CacheError> {
-            Ok(())
-        }
     }
 
     struct EmptyMembers;

@@ -1,20 +1,22 @@
 # Rusty-NoName Security & Architecture Review
 
-**Last reviewed:** 2026-11-27 · **Review type:** Read-only source/configuration review with local dependency and unit-test checks. This is not a penetration test or production deployment assessment.
+**Last reviewed:** 2026-11-28 · **Review type:** Source/configuration review with local tests and linting. This is not a penetration test or production deployment assessment.
 
 ## Executive summary
 
 The application has useful foundational controls: Argon2 password hashing, high-entropy server-side sessions, same-origin checks for state-changing requests, security response headers, Askama HTML escaping, parameterized SQL, organization-scoped repository operations, and image/graph input validation. The reserved-route slug check, non-root runtime user, and RustFS digest pin from earlier work are present in this checkout.
 
-The most important remaining risks are missing throttles on public authentication endpoints and the default Compose Redis service having no authentication. There are also session-revocation and profile-update consistency gaps, plus lower-priority abuse, maintainability, and deployment-hardening items. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
+The public login and signup flows now have shared Redis-backed request budgets, and account-wide login lockout has been removed. The main rate-limiting risk still open is distributed signup automation, which can bypass per-IP and per-email budgets; the default Compose Redis service also has no authentication. Session-revocation, profile-update consistency, and deployment-hardening gaps remain. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
 
 ### Current verification snapshot
 
 | Check | Result |
 |---|---|
-| `cargo test --locked` | 156 passed, 0 failed. Rust emitted non-fatal style/dead-code warnings. |
-| `npm run test:js` | 11 passed, 0 failed. |
-| `cargo audit --no-fetch` | 323 locked dependencies scanned; 0 known vulnerabilities and 2 unmaintained-crate warnings (`basic-toml`, `chrono`). Uses the local advisory database snapshot; refresh before release. |
+| `cargo test --locked` | 181 passed, 0 failed. Existing non-fatal warnings remain. |
+| `cargo fmt --all -- --check` | Passed. |
+| `cargo clippy --locked --all-targets` | Passed with existing compiler/Clippy warnings, including style, dead-code, and module-inception warnings. |
+| `npm run test:js` | Not rerun this iteration; no JavaScript files changed. Previous review recorded 11 passed. |
+| `cargo audit --no-fetch` | Not rerun this iteration; previous local snapshot scanned 323 dependencies and reported 0 known vulnerabilities plus 2 unmaintained-crate warnings. Refresh before release. |
 | HTTP integration, live deployment, fault injection, browser/accessibility testing | Not run during this review. |
 
 ### Priority guide
@@ -25,21 +27,32 @@ The most important remaining risks are missing throttles on public authenticatio
 
 Priorities are qualitative, not CVSS scores. “Confirmed” means visible in the reviewed source/configuration, not exploited in a live system.
 
-## Ranked current findings
+## Rate-limiting findings
 
-### P1 — Public login has no throttling (`AUDIT-001`)
+### 1. Resolved findings
 
-- **Severity/status:** High / confirmed.
-- **Evidence:** `src/api/login.rs` calls `Authenticator::login` for each valid-format request; no login rate limiter is applied in `src/api/mod.rs` or `src/routes/mod.rs`. Password verification uses Argon2 in `spawn_blocking`.
-- **Impact:** Online password guessing and avoidable CPU/worker-pool pressure.
-- **Recommendation:** Add distributed limits by source and normalized account identifier, with monitoring and gradual backoff. Keep responses generic and avoid permanent account lockouts that enable denial of service.
+- Login requests are counted by source IP and source-IP+exact-email. The former email-only bucket was removed, so requests from one IP cannot lock the account for other IPs (`AUDIT-001` resolved).
+- Signup IP/hourly, IP/24-hour, and email budgets are applied before password hashing and durable writes. These controls reduce concentrated abuse but are not considered protection from distributed signup automation.
 
-### P2 — Public signup has no abuse budget (`AUDIT-002`)
+### 2. Current risks
 
-- **Severity/status:** Medium / confirmed.
-- **Evidence:** `src/api/creation.rs` accepts public organization creation and delegates to password hashing and durable organization/member/profile writes; no signup throttle or verification gate is wired.
-- **Impact:** Automated signup can consume hashing capacity, database connections, and persistent storage.
-- **Recommendation:** Apply shared signup limits before expensive work and persistence; add verification or other anti-abuse controls if public registration is intended. Define monitoring and cleanup/retention policy.
+- Distributed signup automation can use multiple IP and email identities to bypass the current budgets; this is a residual risk, not a resolved finding (`AUDIT-002`).
+- Redis errors fail closed with HTTP 503; separate policy checks are atomic individually, not as one transaction, so earlier counters stay consumed when later checks reject or fail.
+- Fixed expiry can allow bursts near a boundary. This is the chosen behavior, not a rolling-window implementation; the 24-hour signup budget is not a calendar-day limit.
+- Rate limits are applied to login, signup, and selected expensive anonymous profile/image reads. New public endpoints still require an explicit policy choice and tests.
+- Email identity remains exact and case-sensitive across the `TEXT UNIQUE` column, exact-equality account lookup, signup persistence, and HMAC keys; no normalization mismatch was found.
+
+### 3. Deferred improvements
+
+- Consider rolling-window semantics only if observed abuse justifies the additional state/complexity.
+- Add aggregate abuse/rate-limit metrics and alerting before relying on these controls operationally; do not log raw credentials or session identifiers.
+
+### 4. Pre-production requirements
+
+- Decide whether distributed signup automation requires email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism. Keep this decision visible and do not treat per-IP/per-email limits as sufficient.
+- Validate Redis access controls and trusted-proxy topology in the deployment; run the current integration/security checks against the release configuration.
+
+## Other current findings
 
 ### P2 — Compose Redis has no authentication (`AUDIT-014`)
 
@@ -125,7 +138,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 
 ## Suggested order of work
 
-1. Add login throttling and signup abuse controls; authenticate and network-restrict production Redis.
+1. Decide and implement the required distributed signup anti-automation controls before production; authenticate and network-restrict Redis.
 2. Implement logout/session revocation and make profile updates atomic; add failure and revocation tests.
 3. Validate trusted-proxy assumptions in the actual deployment, cap profile links, and address image replacement cleanup.
 4. Remove dead navigation, decide account-recovery/email-verification scope, separate S3 bootstrap permissions, and pin production image digests.
@@ -148,27 +161,23 @@ None identified.
 
 ## 3. High-priority issues
 
-### AUDIT-001 — No login throttling
+### AUDIT-001 — No login throttling (RESOLVED)
 
-- **Severity:** HIGH; **Status:** CONFIRMED
+- **Severity:** HIGH; **Status:** RESOLVED in the current implementation
 - **Affected:** `src/api/login.rs`, `login`; `POST /api/auth/login`.
-- **Description:** The public handler processes repeated valid-format credential attempts without a rate limit, account/IP throttle, or backoff.
-- **Steps:** Repeatedly submit a valid-format email and password to `POST /api/auth/login`; the handler delegates each attempt to password verification without a configured attempt budget.
-- **Evidence:** No rate-limiting middleware is attached in `src/api/mod.rs` or `src/routes/mod.rs`; the pre-existing source TODO already identified unlimited attempts.
-- **Impact:** Online password guessing and resource exhaustion through repeated password-hash verification.
-- **Recommended fix:** Add shared, distributed per-IP/account throttling and monitoring. Avoid revealing whether an account exists or using a lockout policy that enables easy denial of service.
+- **Original finding:** The public handler processed repeated valid-format credential attempts without a configured budget.
+- **Resolution:** Shared IP middleware counts each login request before body parsing, and the handler counts the exact email only as part of the `(IP, email)` key. The account-wide counter and failed-password reservation/backoff flow were removed, avoiding cross-IP lockout while preserving same-source protection.
+- **Verification:** Current unit and app-level regression tests verify per-IP+email exhaustion, request counting for successful and failed logins, and successful login from another IP after repeated attempts from one IP.
 
 ## 4. Medium-priority issues
 
-### AUDIT-002 — Unrestricted organization signup
+### AUDIT-002 — Distributed signup automation (PRE-PRODUCTION RISK)
 
-- **Severity:** MEDIUM; **Status:** CONFIRMED
+- **Severity:** MEDIUM; **Status:** PARTIALLY MITIGATED; PRE-PRODUCTION DECISION REQUIRED
 - **Affected:** `src/api/creation.rs`, `signup`; `POST /api/organizations/create`.
-- **Description:** Public signup has no rate limiting or anti-automation control and creates durable organization/member/profile records after password hashing.
-- **Steps:** Submit signups with distinct names and email addresses; there is no configured per-IP/signup limit.
-- **Evidence:** `signup` has no rate-limit check or challenge; its existing TODO notes automated organization creation.
-- **Impact:** Automated signup can consume database storage, connection capacity, and CPU used by password hashing.
-- **Recommended fix:** Add shared rate limits and abuse monitoring before expensive hashing and persistence; consider verification appropriate to the product.
+- **Description:** Shared IP/hourly, IP/24-hour, and email signup budgets run before password hashing and writes, but multiple IPs and email addresses can bypass all three. These limits reduce concentrated automation but do not prevent distributed signup abuse.
+- **Impact:** Automated signups may still consume hashing capacity, database resources, and persistent storage.
+- **Required decision before production:** Decide whether email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism is necessary. Do not mark this residual risk resolved.
 
 ### AUDIT-003 — No logout route or session revocation UI
 
@@ -276,8 +285,8 @@ None identified.
 
 ## 7. Security findings
 
-- `AUDIT-001`: online credential guessing and password-verification resource pressure.
-- `AUDIT-002`: automated signup can consume persistent database and CPU resources.
+- `AUDIT-001`: resolved through per-IP and per-IP+email request budgets; there is no email-wide login lockout.
+- `AUDIT-002`: residual distributed signup automation risk; pre-production decision remains required.
 - `AUDIT-003`: users cannot promptly revoke sessions from shared devices.
 - `AUDIT-007`: resolved; duplicate signup no longer explicitly confirms whether an email is registered.
 - `AUDIT-010`: resolved; the application image now runs as UID/GID `10001:10001`.
@@ -286,7 +295,7 @@ None identified.
 
 ## 8. Performance findings
 
-- `AUDIT-001` and `AUDIT-002` create avoidable CPU/database pressure because expensive authentication/signup work is not throttled.
+- `AUDIT-001` and concentrated `AUDIT-002` traffic are rate-limited before password hashing; distributed signup traffic remains a potential resource-pressure risk.
 - `AUDIT-011` can leave unreferenced S3 objects after overlapping image replacements.
 - No N+1 query or missing pagination defect was confirmed in the examined profile/graph data paths. A full production-scale benchmark was not run.
 

@@ -20,18 +20,11 @@ mod profile;
 pub fn router(context: Context) -> Router<Context> {
     let auth_state = AuthState::from_ref(&context);
 
-    Router::new()
-        .route("/update", post(profile::update))
-        .route("/update-graph", post(graph::update))
-        .route("/image", post(image::image::upload).layer(DefaultBodyLimit::max(image::MAX_REQUEST_SIZE)))
-        .layer(middleware::from_fn_with_state(auth_state, require_auth))
+    Router::new().route("/update", post(profile::update)).route("/update-graph", post(graph::update)).route("/image", post(image::image::upload).layer(DefaultBodyLimit::max(image::MAX_REQUEST_SIZE))).layer(middleware::from_fn_with_state(auth_state, require_auth))
 }
 
 pub async fn get_profile(profiles: &dyn ProfileRepository, organization_id: i64) -> Result<DatabaseProfile, Response> {
-    match profiles
-        .find_profile_by_organization_id(organization_id)
-        .await
-    {
+    match profiles.find_profile_by_organization_id(organization_id).await {
         Ok(Some(profile)) => Ok(profile),
 
         Ok(None) => {

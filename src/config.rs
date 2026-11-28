@@ -126,8 +126,6 @@ impl AppConfig {
         let rate_limits = RateLimitConfig {
             login_ip_limit: positive_u64("LOGIN_IP_LIMIT", 10, &mut errors),
             login_ip_window: Duration::from_secs(positive_u64("LOGIN_IP_WINDOW_SECONDS", 60, &mut errors)),
-            login_account_limit: positive_u64("LOGIN_ACCOUNT_LIMIT", 5, &mut errors),
-            login_account_window: Duration::from_secs(positive_u64("LOGIN_ACCOUNT_WINDOW_SECONDS", 300, &mut errors)),
             login_ip_account_limit: positive_u64("LOGIN_IP_ACCOUNT_LIMIT", 5, &mut errors),
             login_ip_account_window: Duration::from_secs(positive_u64("LOGIN_IP_ACCOUNT_WINDOW_SECONDS", 300, &mut errors)),
             signup_ip_limit: positive_u64("SIGNUP_IP_LIMIT", 5, &mut errors),
@@ -136,6 +134,8 @@ impl AppConfig {
             signup_email_window: Duration::from_secs(positive_u64("SIGNUP_EMAIL_WINDOW_SECONDS", 3600, &mut errors)),
             signup_daily_ip_limit: positive_u64("SIGNUP_DAILY_IP_LIMIT", 20, &mut errors),
             signup_daily_ip_window: Duration::from_secs(positive_u64("SIGNUP_DAILY_IP_WINDOW_SECONDS", 86400, &mut errors)),
+            public_read_ip_limit: positive_u64("PUBLIC_READ_IP_LIMIT", 120, &mut errors),
+            public_read_ip_window: Duration::from_secs(positive_u64("PUBLIC_READ_IP_WINDOW_SECONDS", 60, &mut errors)),
         };
         let argon2_max_concurrency = positive_usize("ARGON2_MAX_CONCURRENCY", 4, &mut errors);
         let trusted_proxies = match env::var("TRUSTED_PROXY_CIDRS") {
@@ -213,20 +213,33 @@ pub struct CacheConfig {
     pub url: String,
 }
 
+/// Configurable request budgets consumed by the centralized rate-limiting service.
 #[derive(Clone)]
 pub struct RateLimitConfig {
+    /// Maximum login requests accepted from one IP during the fixed expiry window.
     pub login_ip_limit: u64,
+    /// Fixed expiry duration for the login IP counter.
     pub login_ip_window: Duration,
-    pub login_account_limit: u64,
-    pub login_account_window: Duration,
+    /// Maximum login requests for an exact email from one IP.
     pub login_ip_account_limit: u64,
+    /// Fixed expiry duration for the login IP+email counter.
     pub login_ip_account_window: Duration,
+    /// Maximum signup requests from one IP during the shorter signup window.
     pub signup_ip_limit: u64,
+    /// Fixed expiry duration for the shorter signup IP counter.
     pub signup_ip_window: Duration,
+    /// Maximum signup requests for an exact submitted email.
     pub signup_email_limit: u64,
+    /// Fixed expiry duration for the signup email counter.
     pub signup_email_window: Duration,
+    /// Maximum signup requests from one IP during the 24-hour expiry window.
     pub signup_daily_ip_limit: u64,
+    /// Fixed expiry duration for the longer signup IP counter; this is not a calendar day.
     pub signup_daily_ip_window: Duration,
+    /// Maximum anonymous profile and image reads from one IP.
+    pub public_read_ip_limit: u64,
+    /// Fixed expiry duration for the anonymous resource-read counter.
+    pub public_read_ip_window: Duration,
 }
 
 impl Default for RateLimitConfig {
@@ -234,8 +247,6 @@ impl Default for RateLimitConfig {
         Self {
             login_ip_limit: 10,
             login_ip_window: Duration::from_secs(60),
-            login_account_limit: 5,
-            login_account_window: Duration::from_secs(300),
             login_ip_account_limit: 5,
             login_ip_account_window: Duration::from_secs(300),
             signup_ip_limit: 5,
@@ -244,6 +255,8 @@ impl Default for RateLimitConfig {
             signup_email_window: Duration::from_secs(3600),
             signup_daily_ip_limit: 20,
             signup_daily_ip_window: Duration::from_secs(86400),
+            public_read_ip_limit: 120,
+            public_read_ip_window: Duration::from_secs(60),
         }
     }
 }

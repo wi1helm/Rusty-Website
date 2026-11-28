@@ -6,7 +6,7 @@
 //! targets that perform actions like signup/login), and serves static assets.
 
 use crate::config::{CookieConfig, CookieSameSite};
-use crate::{Context, api};
+use crate::{Context, api, services::rate_limiter::EndpointIpPolicy};
 use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -44,10 +44,10 @@ pub fn router(context: Context) -> Router {
         // Impact: Users on shared devices cannot revoke their session and remain authenticated until expiry.
         // Suggested fix: Add a same-origin POST logout handler that deletes the session and expires the cookie.
         // Reference: src/auth/session.rs; protected navigation; session TTL is 24 hours.
-        .merge(public::router())
+        .merge(public::router(context.rate_limiter.clone()))
         .merge(protected::router(context.clone()))
         .nest(API_PATH, api::router(context.clone()))
-        .route(IMAGES_PATH, get(images::get_image))
+        .route(IMAGES_PATH, crate::middleware::rate_limit::ip_limited(get(images::get_image), context.rate_limiter.clone(), EndpointIpPolicy::PublicResourceRead))
         .route_service("/favicon.ico", ServeFile::new("static/favicon.svg"))
         // Expose the local `static/` directory as `/assets/*` over HTTP.
         // The URL path is intentionally `/assets` rather than `/static` so the
