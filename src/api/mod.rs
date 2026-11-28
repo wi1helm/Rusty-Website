@@ -13,10 +13,11 @@ use crate::services::rate_limiter::{EndpointIpPolicy, RateLimiter};
 
 pub(crate) mod creation;
 pub mod error;
+pub(crate) mod join;
 pub(crate) mod login;
 mod protected;
 pub(crate) mod response;
-mod validation;
+pub(crate) mod validation;
 
 #[derive(Clone)]
 pub(crate) struct ApiRequest;
@@ -43,6 +44,7 @@ pub fn router(context: Context) -> Router<Context> {
         // Suggested fix: Add single-use, expiring reset tokens, verified delivery, and abuse limits.
         // Reference: Public authentication routes; templates/public/login.html.
         .merge(public_api_route("/organizations/create", post(creation::create).layer(DefaultBodyLimit::max(16 * 1024)), context.rate_limiter.clone(), EndpointIpPolicy::Signup))
+        .merge(public_api_route("/join", post(join::join).layer(DefaultBodyLimit::max(16 * 1024)), context.rate_limiter.clone(), EndpointIpPolicy::Join))
         .merge(public_api_route("/auth/login", post(login::login).layer(DefaultBodyLimit::max(16 * 1024)), context.rate_limiter.clone(), EndpointIpPolicy::Login))
         // Protected API routes.
         //

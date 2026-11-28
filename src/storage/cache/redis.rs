@@ -112,4 +112,73 @@ impl Cache for RedisCache {
         let (count, remaining_ms): (u64, i64) = redis::Script::new(SCRIPT).key(key).arg(ttl_ms).invoke_async(&mut connection).await?;
         Ok((count, Duration::from_millis(remaining_ms.max(1) as u64)))
     }
+
+    async fn create_pending_invitation(&self, organization_id: i64, code: &str, value: &[u8], ttl: Duration) -> Result<bool, CacheError> {
+        const SCRIPT: &str = r#"
+            if not redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX') then
+                return 0
+            end
+            redis.call('ZADD', KEYS[2], 0, ARGV[3])
+            local index_ttl = redis.call('PTTL', KEYS[2])
+            if index_ttl < ARGV[2] then
+                redis.call('PEXPIRE', KEYS[2], ARGV[2])
+            end
+            return 1
+        "#;
+
+        let mut connection = self.connection.clone();
+        let ttl_ms = ttl.as_millis().max(1).min(u64::MAX as u128) as u64;
+        let invitation_key = super::invitation_cache_key(code);
+        let index_key = invitation_index_key(organization_id);
+        let created: u8 = redis::Script::new(SCRIPT).key(invitation_key).key(index_key).arg(value).arg(ttl_ms).arg(code).invoke_async(&mut connection).await?;
+        Ok(created == 1)
+    }
+
+    async fn pending_invitation_codes(&self, organization_id: i64) -> Result<Vec<String>, CacheError> {
+        const SCRIPT: &str = r#"
+            local codes = redis.call('ZRANGE', KEYS[1], 0, -1)
+            local pending = {}
+            for _, code in ipairs(codes) do
+                if redis.call('EXISTS', ARGV[1] .. code) == 1 then
+                    table.insert(pending, code)
+                else
+                    redis.call('ZREM', KEYS[1], code)
+                end
+            end
+            if redis.call('ZCARD', KEYS[1]) == 0 then
+                redis.call('DEL', KEYS[1])
+            end
+            return pending
+        "#;
+
+        let mut connection = self.connection.clone();
+        let index_key = invitation_index_key(organization_id);
+        let codes: Vec<String> = redis::Script::new(SCRIPT).key(index_key).arg("organization-invitation:v1:").invoke_async(&mut connection).await?;
+        Ok(codes)
+    }
+
+    async fn get_pending_invitation(&self, code: &str) -> Result<Option<Vec<u8>>, CacheError> {
+        self.get(&super::invitation_cache_key(code)).await
+    }
+
+    async fn remove_pending_invitation(&self, organization_id: i64, code: &str) -> Result<(), CacheError> {
+        const SCRIPT: &str = r#"
+            redis.call('DEL', KEYS[2])
+            redis.call('ZREM', KEYS[1], ARGV[1])
+            if redis.call('ZCARD', KEYS[1]) == 0 then
+                redis.call('DEL', KEYS[1])
+            end
+            return 1
+        "#;
+
+        let mut connection = self.connection.clone();
+        let index_key = invitation_index_key(organization_id);
+        let invitation_key = super::invitation_cache_key(code);
+        let _: u8 = redis::Script::new(SCRIPT).key(index_key).key(invitation_key).arg(code).invoke_async(&mut connection).await?;
+        Ok(())
+    }
+}
+
+fn invitation_index_key(organization_id: i64) -> String {
+    format!("organization-invitations:v1:{organization_id}")
 }

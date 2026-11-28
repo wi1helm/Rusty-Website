@@ -1,6 +1,6 @@
 # Registration and verification
 
-## Why registration is currently a function
+## Registration workflows
 
 `src/services/registration.rs` is not a fake implementation. Its `create_organization` function
 coordinates real work: it hashes the password, asks the repository to create the organization,
@@ -8,22 +8,28 @@ owner, and default profile in one database transaction, then asks the authentica
 session for the owner. The API handler validates and translates HTTP input and errors; it does not
 own that application workflow.
 
-The module is function-based because there is currently one registration use case and its
-dependencies are passed in for that operation. `ProfileService`, by comparison, is a shared object
-that groups dependencies and several related read operations. Introducing a stateful service
-object before registration has more workflows would add construction and wiring without yet
-clarifying behavior. When registration grows, a `RegistrationService` would be a sensible place for
-the workflows—not a generic service framework or a replacement for `Authenticator` and repository
-responsibilities.
+The organization-creation flow remains a function because its dependencies are passed in for that
+single operation. `RegistrationService` now owns the related invitation workflows: organization-
+scoped member listing, owner/admin invitation management, and invitation-based member signup. It
+does not replace `Authenticator` or repository responsibilities and is not a generic service
+framework.
 
 ## Current model and boundaries
 
-Today, `/api/organizations/create` creates an organization and its initial owner together. The
+`/api/organizations/create` creates an organization and its initial owner together. The
 `organization_members` table stores both login credentials and the organization's membership, and
 its globally unique email constraint means one email can currently have only one member record and
-therefore belong to one organization. There is no separate user account, pending invitation, email
-verification, or organization-verification state. The successful flow signs the owner in
-immediately after the database transaction commits.
+therefore belong to one organization. Owners and admins can create seven-day invitation codes for
+an email address; Redis stores the retrievable code and organization/email binding so managers can
+view pending codes again. `/join` requires that same email, a valid code, and a password, then
+creates a `member` and signs them in. Codes are high-entropy, indexed per organization, and removed
+after successful account creation; IP, email, and issuer rate limits apply.
+
+There is no email sender or inbox verification. Possessing the email text and code does not prove
+control of the inbox, so codes must be shared through a trusted channel. Pending invitations live
+in Redis and are lost if Redis loses its data. PostgreSQL's unique email constraint prevents
+concurrent redemption from creating duplicate accounts; if Redis cleanup fails after a successful
+database insert, the stale code cannot create another account because the address is now taken.
 
 Keep these concepts distinct when extending the flow:
 
@@ -42,13 +48,10 @@ which countries and organization types the product supports and what a positive 
 Registry lookup can be one signal; it does not by itself prove control of the organization or the
 applicant's authority to represent it. A manual review path or other evidence may be needed.
 
-## Suggested direction when the workflows are added
+## Boundaries and future work
 
-1. Introduce a `RegistrationService` when there are multiple related workflows. Give it explicit
-   dependencies (repositories, password hashing, authentication/session creation, and any delivery
-   or verification ports). Keep HTTP parsing and response mapping in handlers, database atomicity
-   in repositories, and credential/session rules in the auth layer.
-2. Define explicit registration and verification states before changing persistence. Keep email
+1. Define explicit registration and verification states before adding email delivery or
+   organization review. Keep email
    verification separate from organization review so policy can allow, for example, a verified
    owner to sign in while limiting organization capabilities pending review. Decide which actions
    each state permits and how rejection, expiry, resend, and recovery work.
@@ -62,14 +65,14 @@ applicant's authority to represent it. A manual review path or other evidence ma
    manual review; each has limits and should not be treated as interchangeable proof. Keep external
    registry checks behind a narrow adapter and account for outages, stale data, and human review
    rather than making an unverified third-party API an implicit source of truth.
-5. For joining, decide whether the existing one-organization-per-email rule is still the desired
-   invariant. If it is, preserve it in the database and test concurrent join attempts; use
-   single-use invitations or an explicit approval flow. If it changes, redesign account identity
-   and membership constraints together rather than weakening the unique constraint in isolation.
-6. Add tests for state transitions, expired/replayed tokens, duplicate/concurrent registration,
+5. The current join flow preserves the one-organization-per-email invariant and tests concurrent
+   redemption. If multi-organization accounts are introduced later, redesign account identity and
+   membership constraints together rather than weakening the unique constraint in isolation.
+6. Continue testing state transitions, expired/replayed invitations, duplicate/concurrent registration,
    mail or registry failures, and authorization boundaries. Keep rate limits before expensive work
    and ensure failure messages do not reveal account existence.
 
-This is a design note, not a claim that verification or joining is implemented. Before production,
-make and document the product/security decisions on signup abuse controls and whether real-world
-organization verification is required for the organizations the application serves.
+Email verification, email delivery, public join requests, member removal, role changes, ownership
+transfer, and general permissions remain out of scope. Before production, make and document the
+product/security decisions on signup abuse controls and whether real-world organization
+verification is required for the organizations the application serves.

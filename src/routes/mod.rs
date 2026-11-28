@@ -28,7 +28,7 @@ const IMAGES_PATH: &str = "/images/{*key}";
 const ASSETS_PATH: &str = "/assets";
 
 pub(crate) fn is_reserved_organization_slug(slug: &str) -> bool {
-    [public::LOGIN_PATH, public::CREATE_PATH, public::ORGANIZATION_PATH, protected::DASHBOARD_PATH, protected::PROFILE_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH].iter().any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
+    [public::LOGIN_PATH, public::CREATE_PATH, public::JOIN_PATH, public::ORGANIZATION_PATH, protected::DASHBOARD_PATH, protected::PROFILE_PATH, protected::MEMBERS_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH].iter().any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
 }
 
 /// Builds the complete application router.
@@ -308,5 +308,11 @@ mod tests {
         assert!(cookie.split(';').any(|attribute| attribute.trim().eq_ignore_ascii_case("secure")));
         assert!(cookie.split(';').any(|attribute| attribute.trim().eq_ignore_ascii_case("httponly")));
         assert!(cookie.contains("SameSite=Lax"));
+    }
+
+    #[test]
+    fn membership_routes_are_reserved_from_organization_slugs() {
+        assert!(is_reserved_organization_slug("members"));
+        assert!(is_reserved_organization_slug("join"));
     }
 }

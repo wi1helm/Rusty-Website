@@ -115,8 +115,9 @@ impl App {
     fn build_router(dependencies: AppDependencies) -> Router {
         let passwords = Arc::new(crate::auth::password::PasswordService::new(dependencies.argon2_max_concurrency));
         let rate_limiter = Arc::new(crate::services::rate_limiter::RateLimiter::new(dependencies.cache.clone(), dependencies.rate_limits, dependencies.rate_limit_hmac_key, dependencies.trusted_proxies));
-        let session_manager = Self::build_session_manager(dependencies.cache);
+        let session_manager = Self::build_session_manager(dependencies.cache.clone());
         let authenticator = Self::build_authenticator(dependencies.member_repository.clone(), session_manager.clone(), passwords.clone());
+        let registration_service = Arc::new(crate::services::registration::RegistrationService::new(dependencies.member_repository.clone(), dependencies.cache, rate_limiter.clone(), authenticator.clone(), passwords.clone()));
 
         let profile_service = Arc::new(ProfileService::new(dependencies.organization_repository.clone(), dependencies.profile_repository.clone(), dependencies.position_repository.clone(), dependencies.object_storage.clone()));
 
@@ -126,6 +127,7 @@ impl App {
             profile_repository: dependencies.profile_repository,
             position_repository: dependencies.position_repository,
             profile_service,
+            registration_service,
             public_object_storage: dependencies.object_storage,
             authenticator,
             password_service: passwords,
@@ -181,7 +183,7 @@ mod tests {
         config::CookieSameSite,
         storage::{
             cache::CacheError,
-            database::{CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, UpdateProfile},
+            database::{CreateMemberError, CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole, UpdateProfile},
             object::ObjectStorageError,
         },
     };
@@ -192,7 +194,7 @@ mod tests {
         http::{Request, StatusCode, header},
     };
     use std::{
-        collections::HashMap,
+        collections::{HashMap, HashSet},
         net::SocketAddr,
         sync::{
             Mutex,
@@ -205,7 +207,10 @@ mod tests {
     #[derive(Default)]
     struct FakeDependencies {
         cache: Mutex<HashMap<String, (Vec<u8>, Instant)>>,
+        invitation_indexes: Mutex<HashMap<i64, HashSet<String>>>,
         login_credentials: Mutex<Option<MemberCredentials>>,
+        organization_members: Mutex<Vec<DatabaseMember>>,
+        authenticated_member: Mutex<Option<DatabaseMemberWithOrganization>>,
         login_calls: AtomicUsize,
         signup_writes: AtomicUsize,
         cache_unavailable: std::sync::atomic::AtomicBool,
@@ -238,8 +243,23 @@ mod tests {
             Ok(self.login_credentials.lock().unwrap().clone())
         }
 
-        async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
-            Ok(None)
+        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+            Ok(self.organization_members.lock().unwrap().iter().filter(|member| member.organization_id == _organization_id).cloned().collect())
+        }
+
+        async fn create_member_for_organization(&self, organization_id: i64, member: NewMember) -> Result<i64, CreateMemberError> {
+            let mut members = self.organization_members.lock().unwrap();
+            if members.iter().any(|existing| existing.email == member.email) {
+                return Err(CreateMemberError::MemberAlreadyExists);
+            }
+            let id = members.iter().map(|existing| existing.id).max().unwrap_or_default() + 1;
+            let now = chrono::Utc::now();
+            members.push(DatabaseMember { id, organization_id, email: member.email, role: member.role, created_at: now, updated_at: now });
+            Ok(id)
+        }
+
+        async fn find_member_with_organization_by_member_id(&self, member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
+            Ok(self.authenticated_member.lock().unwrap().as_ref().filter(|member| member.member.id == member_id).cloned())
         }
     }
 
@@ -313,6 +333,38 @@ mod tests {
             cache.insert(key.to_owned(), (count.to_string().into_bytes(), expires_at));
             Ok((count, expires_at.saturating_duration_since(now)))
         }
+
+        async fn create_pending_invitation(&self, organization_id: i64, code: &str, value: &[u8], ttl: Duration) -> Result<bool, CacheError> {
+            self.check_cache()?;
+            let key = crate::storage::cache::invitation_cache_key(code);
+            let mut cache = self.cache.lock().unwrap();
+            if cache.contains_key(&key) {
+                return Ok(false);
+            }
+            cache.insert(key, (value.to_vec(), Instant::now() + ttl));
+            self.invitation_indexes.lock().unwrap().entry(organization_id).or_default().insert(code.to_owned());
+            Ok(true)
+        }
+
+        async fn pending_invitation_codes(&self, organization_id: i64) -> Result<Vec<String>, CacheError> {
+            self.check_cache()?;
+            let cache = self.cache.lock().unwrap();
+            let mut indexes = self.invitation_indexes.lock().unwrap();
+            let Some(codes) = indexes.get_mut(&organization_id) else {
+                return Ok(Vec::new());
+            };
+            codes.retain(|code| cache.get(&crate::storage::cache::invitation_cache_key(code)).is_some_and(|(_, expires_at)| *expires_at > Instant::now()));
+            Ok(codes.iter().cloned().collect())
+        }
+
+        async fn remove_pending_invitation(&self, organization_id: i64, code: &str) -> Result<(), CacheError> {
+            self.check_cache()?;
+            self.cache.lock().unwrap().remove(&crate::storage::cache::invitation_cache_key(code));
+            if let Some(codes) = self.invitation_indexes.lock().unwrap().get_mut(&organization_id) {
+                codes.remove(code);
+            }
+            Ok(())
+        }
     }
 
     impl FakeDependencies {
@@ -361,6 +413,16 @@ mod tests {
 
     fn test_router() -> Router {
         test_router_with_dependencies().0
+    }
+
+    fn authenticate_as(fake: &FakeDependencies, role: OrganizationRole) {
+        let now = chrono::Utc::now();
+        let member = DatabaseMember { id: 1, organization_id: 77, email: "owner@example.com".to_owned(), role, created_at: now, updated_at: now };
+        let organization = DatabaseOrganization { id: 77, name: "Example Organization".to_owned(), slug: "example-organization".to_owned(), created_at: now };
+        fake.organization_members.lock().unwrap().push(member.clone());
+        *fake.authenticated_member.lock().unwrap() = Some(DatabaseMemberWithOrganization { member, organization });
+        let session = serde_json::json!({"id": "members-test-session", "member_id": 1});
+        fake.cache.lock().unwrap().insert("session:members-test-session".to_owned(), (session.to_string().into_bytes(), Instant::now() + Duration::from_secs(60)));
     }
 
     fn with_peer(request: Request<Body>, ip: &str) -> Request<Body> {
@@ -652,6 +714,121 @@ mod tests {
         assert!(!html.contains("An organization with that URL already exists."));
         assert!(html.contains("action=\"/api/organizations/create\""));
         assert!(!html.contains("data-api-action"));
+    }
+
+    #[tokio::test]
+    async fn members_page_requires_authentication_and_managers_can_create_viewable_codes() {
+        let unauthenticated = test_router().oneshot(Request::builder().uri("/members").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(unauthenticated.status(), StatusCode::SEE_OTHER);
+        assert_eq!(unauthenticated.headers()[header::LOCATION], "/login");
+
+        let (app, fake) = test_router_with_dependencies();
+        authenticate_as(&fake, OrganizationRole::Owner);
+        let now = chrono::Utc::now();
+        fake.organization_members.lock().unwrap().push(DatabaseMember { id: 2, organization_id: 88, email: "outside@example.com".to_owned(), role: OrganizationRole::Owner, created_at: now, updated_at: now });
+        fake.create_pending_invitation(88, "ffffffffffffffffffffffffffffffff", b"outside-secret", Duration::from_secs(60)).await.unwrap();
+        let invitation_response = app.clone().oneshot(Request::builder().method("POST").uri("/members/invitations").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, "session=members-test-session").header(header::CONTENT_TYPE, "application/x-www-form-urlencoded").body(Body::from("email=invitee%40example.com")).unwrap()).await.unwrap();
+        assert_eq!(invitation_response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(invitation_response.headers()[header::LOCATION], "/members?notice=created");
+
+        let response = app.oneshot(Request::builder().uri("/members").header(header::COOKIE, "session=members-test-session").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("owner@example.com"));
+        assert!(html.contains("Organization members"));
+        assert!(html.contains("Invite a member"));
+        assert!(html.contains("invitee@example.com"));
+        assert!(html.contains("Invitation code"));
+        assert!(!html.contains("outside@example.com"));
+        assert!(!html.contains("ffffffffffffffffffffffffffffffff"));
+        let code = fake.invitation_indexes.lock().unwrap().get(&77).unwrap().iter().next().unwrap().clone();
+        assert!(html.contains(&code));
+    }
+
+    #[tokio::test]
+    async fn ordinary_members_see_their_list_but_not_invitation_controls_or_codes() {
+        let (app, fake) = test_router_with_dependencies();
+        authenticate_as(&fake, OrganizationRole::Member);
+        fake.create_pending_invitation(77, "0123456789abcdef0123456789abcdef", b"pending-secret", Duration::from_secs(60)).await.unwrap();
+
+        let response = app.oneshot(Request::builder().uri("/members").header(header::COOKIE, "session=members-test-session").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("owner@example.com"));
+        assert!(html.contains("member"));
+        assert!(!html.contains("Invite a member"));
+        assert!(!html.contains("0123456789abcdef0123456789abcdef"));
+    }
+
+    #[tokio::test]
+    async fn public_join_creates_member_and_session_then_rejects_replay() {
+        let (app, fake) = test_router_with_dependencies();
+        let code = "0123456789abcdef0123456789abcdef";
+        let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
+        let record = serde_json::json!({"organization_id": 77, "email": "invitee@example.com", "expires_at": expires_at});
+        fake.create_pending_invitation(77, code, record.to_string().as_bytes(), Duration::from_secs(3600)).await.unwrap();
+
+        let request = with_peer(
+            Request::builder().method("POST").uri("/api/join").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::CONTENT_TYPE, "application/json").body(Body::from(serde_json::json!({"email":"invitee@example.com","password":"long-enough-password","code":code}).to_string())).unwrap(),
+            "192.0.2.44",
+        );
+        let response = app.clone().oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert!(response.headers().contains_key(header::SET_COOKIE));
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["redirectTo"], "/dashboard");
+        assert!(!body.to_string().contains(code));
+        let created_member = fake.organization_members.lock().unwrap().iter().find(|member| member.email == "invitee@example.com").unwrap().clone();
+        assert_eq!(created_member.organization_id, 77);
+        assert_eq!(created_member.role, OrganizationRole::Member);
+
+        let replay = with_peer(
+            Request::builder().method("POST").uri("/api/join").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::CONTENT_TYPE, "application/json").body(Body::from(serde_json::json!({"email":"invitee@example.com","password":"long-enough-password","code":code}).to_string())).unwrap(),
+            "192.0.2.44",
+        );
+        let response = app.oneshot(replay).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], "invalid-invitation");
+        assert_eq!(fake.organization_members.lock().unwrap().iter().filter(|member| member.email == "invitee@example.com").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn public_join_page_renders_email_password_and_invitation_fields() {
+        let response = test_router().oneshot(Request::builder().uri("/join").body(Body::empty()).unwrap()).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("action=\"/api/join\""));
+        assert!(html.contains("name=\"email\""));
+        assert!(html.contains("name=\"password\""));
+        assert!(html.contains("name=\"code\""));
+        assert!(html.contains("not email verification"));
+    }
+
+    #[tokio::test]
+    async fn public_join_ip_limit_applies_before_request_validation() {
+        let app = test_router();
+        for _ in 0..5 {
+            let request = with_peer(
+                Request::builder().method("POST").uri("/api/join").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::CONTENT_TYPE, "application/json").body(Body::from(r#"{"email":"invalid","password":"short","code":"bad"}"#)).unwrap(),
+                "192.0.2.45",
+            );
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        }
+        let request = with_peer(
+            Request::builder().method("POST").uri("/api/join").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::CONTENT_TYPE, "application/json").body(Body::from(r#"{"email":"invalid","password":"short","code":"bad"}"#)).unwrap(),
+            "192.0.2.45",
+        );
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
     }
 
     #[tokio::test]

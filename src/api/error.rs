@@ -35,6 +35,8 @@ pub enum ApiErrorCode {
     InvalidDisplayName,
     InvalidAbout,
     InvalidLink,
+    InvalidInvitation,
+    EmailAlreadyRegistered,
 }
 
 #[derive(Serialize)]

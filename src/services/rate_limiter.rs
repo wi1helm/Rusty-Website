@@ -38,6 +38,8 @@ pub enum EndpointIpPolicy {
     Login,
     /// Bounds organization-creation requests from one resolved client IP.
     Signup,
+    /// Bounds public invitation redemption requests from one resolved client IP.
+    Join,
     /// Bounds expensive anonymous profile and image reads from one client IP.
     PublicResourceRead,
 }
@@ -57,6 +59,12 @@ pub enum RateLimitPolicy {
     SignupDailyIp,
     /// Expensive anonymous profile and image reads from a client IP.
     PublicResourceReadIp,
+    /// Invitation issuance attempts by one member in one organization.
+    InvitationIssuer,
+    /// Public invitation redemption requests from one client IP.
+    JoinIp,
+    /// Public invitation redemption requests for one exact email address.
+    JoinEmail,
 }
 
 impl RateLimitPolicy {
@@ -68,6 +76,9 @@ impl RateLimitPolicy {
             Self::SignupEmail => "signup:email-hour",
             Self::SignupDailyIp => "signup:ip-day",
             Self::PublicResourceReadIp => "public:resource-read:ip",
+            Self::InvitationIssuer => "invitation:issue:member",
+            Self::JoinIp => "invitation:join:ip",
+            Self::JoinEmail => "invitation:join:email",
         }
     }
 }
@@ -125,6 +136,7 @@ impl RateLimiter {
         match policy {
             EndpointIpPolicy::Login => self.check_login_ip_request(ip).await,
             EndpointIpPolicy::Signup => self.check_signup_ip_request(ip).await,
+            EndpointIpPolicy::Join => self.check_join_ip_request(ip).await,
             EndpointIpPolicy::PublicResourceRead => self.check_public_resource_read_request(ip).await,
         }
     }
@@ -149,6 +161,21 @@ impl RateLimiter {
     pub async fn check_signup_email_request(&self, email: &str) -> Result<(), RateLimitError> {
         self.increment(RateLimitPolicy::SignupEmail, email, self.config.signup_email_limit, self.config.signup_email_window).await?;
         Ok(())
+    }
+
+    /// Counts invitation issuance attempts by an authenticated organization member.
+    pub async fn check_invitation_issue_request(&self, organization_id: i64, member_id: i64) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::InvitationIssuer, &format!("{organization_id}\0{member_id}"), self.config.invitation_issue_limit, self.config.invitation_issue_window).await
+    }
+
+    /// Counts invitation redemption attempts from a resolved client IP.
+    pub async fn check_join_ip_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::JoinIp, &ip.to_string(), self.config.join_ip_limit, self.config.join_ip_window).await
+    }
+
+    /// Counts invitation redemption attempts for an exact email address.
+    pub async fn check_join_email_request(&self, email: &str) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::JoinEmail, email, self.config.join_email_limit, self.config.join_email_window).await
     }
 
     /// Counts anonymous profile and image reads that can trigger database or object-store work.
@@ -260,6 +287,7 @@ mod tests {
                 signup_daily_ip_window: Duration::from_secs(86400),
                 public_read_ip_limit: 120,
                 public_read_ip_window: Duration::from_secs(60),
+                ..RateLimitConfig::default()
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
@@ -341,6 +369,7 @@ mod tests {
                 signup_daily_ip_window: Duration::from_secs(1),
                 public_read_ip_limit: 1,
                 public_read_ip_window: Duration::from_secs(1),
+                ..RateLimitConfig::default()
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
@@ -369,6 +398,22 @@ mod tests {
         limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicResourceRead, ip).await.unwrap();
 
         assert!(matches!(limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicResourceRead, ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::PublicResourceReadIp, .. })));
+    }
+
+    #[tokio::test]
+    async fn invitation_issue_and_join_budgets_are_enforced_independently() {
+        let config = RateLimitConfig { invitation_issue_limit: 1, join_ip_limit: 1, join_email_limit: 1, ..RateLimitConfig::default() };
+        let limiter = RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new());
+
+        limiter.check_invitation_issue_request(1, 7).await.unwrap();
+        assert!(matches!(limiter.check_invitation_issue_request(1, 7).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::InvitationIssuer, .. })));
+        limiter.check_invitation_issue_request(2, 7).await.unwrap();
+
+        let ip = "192.0.2.7".parse().unwrap();
+        limiter.check_endpoint_ip_request(EndpointIpPolicy::Join, ip).await.unwrap();
+        assert!(matches!(limiter.check_endpoint_ip_request(EndpointIpPolicy::Join, ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::JoinIp, .. })));
+        limiter.check_join_email_request("invitee@example.com").await.unwrap();
+        assert!(matches!(limiter.check_join_email_request("invitee@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::JoinEmail, .. })));
     }
 
     #[tokio::test]
@@ -435,6 +480,7 @@ mod tests {
                 signup_daily_ip_window: Duration::from_secs(1),
                 public_read_ip_limit: 1,
                 public_read_ip_window: Duration::from_secs(1),
+                ..RateLimitConfig::default()
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             vec!["10.0.0.0/8".parse().unwrap()],

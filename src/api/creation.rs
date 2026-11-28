@@ -110,6 +110,10 @@ pub async fn create(State(context): State<Context>, Json(input): Json<CreationRe
             tracing::error!(?error, "failed to establish signup session");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
+        Err(error) => {
+            tracing::error!(?error, "unexpected registration failure during organization signup");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+        }
     };
 
     with_session_cookie((StatusCode::CREATED, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies)

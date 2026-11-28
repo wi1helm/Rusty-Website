@@ -136,6 +136,12 @@ impl AppConfig {
             signup_daily_ip_window: Duration::from_secs(positive_u64("SIGNUP_DAILY_IP_WINDOW_SECONDS", 86400, &mut errors)),
             public_read_ip_limit: positive_u64("PUBLIC_READ_IP_LIMIT", 120, &mut errors),
             public_read_ip_window: Duration::from_secs(positive_u64("PUBLIC_READ_IP_WINDOW_SECONDS", 60, &mut errors)),
+            invitation_issue_limit: positive_u64("INVITATION_ISSUE_LIMIT", 10, &mut errors),
+            invitation_issue_window: Duration::from_secs(positive_u64("INVITATION_ISSUE_WINDOW_SECONDS", 3600, &mut errors)),
+            join_ip_limit: positive_u64("JOIN_IP_LIMIT", 5, &mut errors),
+            join_ip_window: Duration::from_secs(positive_u64("JOIN_IP_WINDOW_SECONDS", 3600, &mut errors)),
+            join_email_limit: positive_u64("JOIN_EMAIL_LIMIT", 3, &mut errors),
+            join_email_window: Duration::from_secs(positive_u64("JOIN_EMAIL_WINDOW_SECONDS", 3600, &mut errors)),
         };
         let argon2_max_concurrency = positive_usize("ARGON2_MAX_CONCURRENCY", 4, &mut errors);
         let trusted_proxies = match env::var("TRUSTED_PROXY_CIDRS") {
@@ -240,6 +246,18 @@ pub struct RateLimitConfig {
     pub public_read_ip_limit: u64,
     /// Fixed expiry duration for the anonymous resource-read counter.
     pub public_read_ip_window: Duration,
+    /// Maximum invitation issues by one member in an organization.
+    pub invitation_issue_limit: u64,
+    /// Fixed expiry duration for the invitation-issuer counter.
+    pub invitation_issue_window: Duration,
+    /// Maximum invitation redemption requests from one IP.
+    pub join_ip_limit: u64,
+    /// Fixed expiry duration for the invitation-join IP counter.
+    pub join_ip_window: Duration,
+    /// Maximum invitation redemption requests for an exact email address.
+    pub join_email_limit: u64,
+    /// Fixed expiry duration for the invitation-join email counter.
+    pub join_email_window: Duration,
 }
 
 impl Default for RateLimitConfig {
@@ -257,6 +275,12 @@ impl Default for RateLimitConfig {
             signup_daily_ip_window: Duration::from_secs(86400),
             public_read_ip_limit: 120,
             public_read_ip_window: Duration::from_secs(60),
+            invitation_issue_limit: 10,
+            invitation_issue_window: Duration::from_secs(3600),
+            join_ip_limit: 5,
+            join_ip_window: Duration::from_secs(3600),
+            join_email_limit: 3,
+            join_email_window: Duration::from_secs(3600),
         }
     }
 }
