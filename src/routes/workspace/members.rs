@@ -12,8 +12,11 @@ use std::sync::Arc;
 use crate::{
     auth::{AuthenticatedUser, CurrentUser},
     config::{APP_NAME, APP_YEAR},
-    services::organization_management::{OrganizationManagementError, OrganizationManagementService},
-    storage::database::{DatabaseError, DatabaseInvitation, DatabaseMember, OrganizationRole},
+    services::management::{ManagementError, ManagementService},
+    storage::{
+        cache::CachedInvitation,
+        database::{DatabaseMember, OrganizationRole},
+    },
 };
 
 #[derive(Deserialize, Default)]
@@ -39,6 +42,7 @@ struct MemberRow {
     id: i64,
     email: String,
     role: String,
+    role_class: &'static str,
     joined_at: String,
     is_self: bool,
     can_change_role: bool,
@@ -54,9 +58,10 @@ struct RoleOption {
 }
 
 struct InvitationRow {
-    id: i64,
+    id: String,
     email: String,
     role: String,
+    role_class: &'static str,
     expires_at: String,
 }
 
@@ -68,10 +73,9 @@ pub struct ChangeRoleForm {
 #[derive(Deserialize)]
 pub struct CreateInvitationForm {
     email: String,
-    role: String,
 }
 
-pub async fn get_page(State(service): State<Arc<OrganizationManagementService>>, CurrentUser(user): CurrentUser, Query(query): Query<MembersQuery>) -> Response {
+pub async fn get_page(State(service): State<Arc<ManagementService>>, CurrentUser(user): CurrentUser, Query(query): Query<MembersQuery>) -> Response {
     let notice = query.notice.as_deref().map(notice_text).unwrap_or_default();
     match create_template(&service, &user, notice, String::new()).await {
         Ok(template) => template.into_response(),
@@ -82,7 +86,7 @@ pub async fn get_page(State(service): State<Arc<OrganizationManagementService>>,
     }
 }
 
-pub async fn change_role(Path(member_id): Path<i64>, State(service): State<Arc<OrganizationManagementService>>, CurrentUser(user): CurrentUser, Form(input): Form<ChangeRoleForm>) -> Response {
+pub async fn change_role(Path(member_id): Path<i64>, State(service): State<Arc<ManagementService>>, CurrentUser(user): CurrentUser, Form(input): Form<ChangeRoleForm>) -> Response {
     let Some(role) = OrganizationRole::from_str(&input.role) else {
         return redirect_notice("invalid-role");
     };
@@ -93,24 +97,18 @@ pub async fn change_role(Path(member_id): Path<i64>, State(service): State<Arc<O
     redirect_result(result, "role-updated")
 }
 
-pub async fn remove_member(Path(member_id): Path<i64>, State(service): State<Arc<OrganizationManagementService>>, CurrentUser(user): CurrentUser) -> Response {
+pub async fn remove_member(Path(member_id): Path<i64>, State(service): State<Arc<ManagementService>>, CurrentUser(user): CurrentUser) -> Response {
     let result = service.remove_member(user.organization.id, user.member_id, user.role, member_id).await;
     redirect_result(result, "member-removed")
 }
 
-pub async fn revoke_invitation(Path(invitation_id): Path<i64>, State(service): State<Arc<OrganizationManagementService>>, CurrentUser(user): CurrentUser) -> Response {
-    let result = service.revoke_invitation(user.organization.id, user.member_id, user.role, invitation_id).await;
+pub async fn revoke_invitation(Path(invitation_id): Path<String>, State(service): State<Arc<ManagementService>>, CurrentUser(user): CurrentUser) -> Response {
+    let result = service.revoke_invitation(user.organization.id, user.role, &invitation_id).await;
     redirect_result(result, "invitation-revoked")
 }
 
-pub async fn create_invitation(State(service): State<Arc<OrganizationManagementService>>, CurrentUser(user): CurrentUser, headers: HeaderMap, Form(input): Form<CreateInvitationForm>) -> Response {
-    let Some(role) = OrganizationRole::from_str(&input.role) else {
-        return redirect_notice("invalid-role");
-    };
-    if role == OrganizationRole::Owner {
-        return redirect_notice("invalid-role");
-    }
-    let created = match service.create_invitation(user.organization.id, user.member_id, user.role, &input.email, role).await {
+pub async fn create_invitation(State(service): State<Arc<ManagementService>>, CurrentUser(user): CurrentUser, headers: HeaderMap, Form(input): Form<CreateInvitationForm>) -> Response {
+    let created = match service.create_invitation(user.organization.id, user.role, &input.email, OrganizationRole::Member).await {
         Ok(created) => created,
         Err(error) => return redirect_notice(management_error_notice(&error)),
     };
@@ -136,7 +134,7 @@ fn request_origin(headers: &HeaderMap) -> Option<String> {
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
-async fn create_template(service: &OrganizationManagementService, user: &AuthenticatedUser, notice: &str, invitation_url: String) -> Result<MembersTemplate, DatabaseError> {
+async fn create_template(service: &ManagementService, user: &AuthenticatedUser, notice: &str, invitation_url: String) -> Result<MembersTemplate, ManagementError> {
     let (members, invitations) = service.list_members(user.organization.id).await?;
     Ok(MembersTemplate {
         app_name: APP_NAME,
@@ -160,6 +158,7 @@ fn member_row(member: DatabaseMember, user: &AuthenticatedUser) -> MemberRow {
         id: member.id,
         email: member.email,
         role: role_label(member.role).to_owned(),
+        role_class: role_class(member.role),
         joined_at: member.created_at.format("%Y-%m-%d").to_string(),
         is_self,
         can_change_role: can_manage && !is_self && !(user.role == OrganizationRole::Admin && is_owner),
@@ -169,8 +168,8 @@ fn member_row(member: DatabaseMember, user: &AuthenticatedUser) -> MemberRow {
     }
 }
 
-fn invitation_row(invitation: DatabaseInvitation) -> InvitationRow {
-    InvitationRow { id: invitation.id, email: invitation.email, role: role_label(invitation.role).to_owned(), expires_at: invitation.expires_at.format("%Y-%m-%d %H:%M UTC").to_string() }
+fn invitation_row(invitation: CachedInvitation) -> InvitationRow {
+    InvitationRow { id: invitation.id, email: invitation.email, role: role_label(invitation.role).to_owned(), role_class: role_class(invitation.role), expires_at: invitation.expires_at.format("%Y-%m-%d %H:%M UTC").to_string() }
 }
 
 fn role_label(role: OrganizationRole) -> &'static str {
@@ -182,21 +181,30 @@ fn role_label(role: OrganizationRole) -> &'static str {
     }
 }
 
-fn redirect_result(result: Result<(), OrganizationManagementError>, success: &'static str) -> Response {
+fn role_class(role: OrganizationRole) -> &'static str {
+    match role {
+        OrganizationRole::Owner => "owner",
+        OrganizationRole::Admin => "admin",
+        OrganizationRole::Recruiter => "recruiter",
+        OrganizationRole::Member => "member",
+    }
+}
+
+fn redirect_result(result: Result<(), ManagementError>, success: &'static str) -> Response {
     match result {
         Ok(()) => redirect_notice(success),
         Err(error) => redirect_notice(management_error_notice(&error)),
     }
 }
 
-fn management_error_notice(error: &OrganizationManagementError) -> &'static str {
+fn management_error_notice(error: &ManagementError) -> &'static str {
     match error {
-        OrganizationManagementError::Forbidden => "forbidden",
-        OrganizationManagementError::NotFound => "not-found",
-        OrganizationManagementError::LastOwner => "last-owner",
-        OrganizationManagementError::InvalidInput => "invalid-input",
-        OrganizationManagementError::Conflict => "conflict",
-        OrganizationManagementError::InvalidInvitation | OrganizationManagementError::EmailAlreadyExists | OrganizationManagementError::Database(_) => "operation-failed",
+        ManagementError::Forbidden => "forbidden",
+        ManagementError::NotFound => "not-found",
+        ManagementError::LastOwner => "last-owner",
+        ManagementError::InvalidInput => "invalid-input",
+        ManagementError::Conflict => "conflict",
+        ManagementError::Database(_) | ManagementError::Cache(_) => "operation-failed",
     }
 }
 

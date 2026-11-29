@@ -211,7 +211,7 @@ mod tests {
     use super::*;
     use crate::storage::{
         cache::{Cache, CacheError},
-        database::{DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, MemberCredentials, MemberManagementOutcome, MemberRepository, OrganizationRole},
+        database::{CreateMemberError, DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, MemberCredentials, MemberManagementOutcome, MemberRepository, NewMember, OrganizationRole},
     };
     use async_trait::async_trait;
     use axum::{
@@ -249,6 +249,10 @@ mod tests {
 
     #[async_trait]
     impl MemberRepository for EmptyMembers {
+        async fn create_invited_member(&self, _organization_id: i64, _member: NewMember) -> Result<i64, CreateMemberError> {
+            Err(CreateMemberError::MemberAlreadyExists)
+        }
+
         async fn find_member_credentials_by_email(&self, _email: &str) -> Result<Option<MemberCredentials>, DatabaseError> {
             Ok(None)
         }

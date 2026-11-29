@@ -3,101 +3,129 @@
 {% block title %}Members - {{ organization_name }}{% endblock %}
 
 {% block site_styles %}
-<link rel="stylesheet" href="/assets/css/organization_management.css">
+<link href="/assets/css/organization_management.css" rel="stylesheet">
 {% endblock %}
 
 {% block workspace_content %}
 <section class="management-page">
-    <h2>Organization members</h2>
 
     {% if !notice.is_empty() %}<p class="management-notice" role="status">{{ notice }}</p>{% endif %}
     {% if !invitation_url.is_empty() %}
-        <div class="management-notice" role="status">
-            <p>Invitation created. Copy this one-time link; it will not be shown again.</p>
-            <a href="{{ invitation_url }}">{{ invitation_url }}</a>
+    <div class="management-notice invitation-link-notice" role="status">
+        <div>
+            <strong>Your invite link is ready</strong>
+            <p>Share this one-time link with the new member. It expires in seven days.</p>
         </div>
+        <a href="{{ invitation_url }}">{{ invitation_url }}</a>
+    </div>
     {% endif %}
 
-    <section class="management-section">
-        <h3>Current members</h3>
-        <div class="management-table-scroll">
-            <table class="management-table">
-                <thead><tr><th>Email</th><th>Role</th><th>Joined</th><th>Available actions</th></tr></thead>
-                <tbody>
-                {% for member in members %}
-                    <tr>
-                        <td>{{ member.email }}{% if member.is_self %} (you){% endif %}</td>
-                        <td>{{ member.role }}</td>
-                        <td>{{ member.joined_at }}</td>
-                        <td class="management-actions">
-                            {% if member.can_change_role %}
-                                <form action="/members/{{ member.id }}/role" method="post">
-                                    <label class="visually-hidden" for="member-role-{{ member.id }}">Change role for {{ member.email }}</label>
-                                    <select id="member-role-{{ member.id }}" name="role" required>
-                                        {% if member.is_owner %}<option value="" selected disabled>Choose role</option>{% endif %}
-                                        {% for option in member.role_options %}
-                                            <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
-                                        {% endfor %}
-                                    </select>
-                                    <button type="submit">Save role</button>
-                                </form>
-                            {% endif %}
-                            {% if member.can_remove %}
-                                <form action="/members/{{ member.id }}/remove" method="post" onsubmit="return confirm('Remove this member from the organization?')">
-                                    <button class="danger-button" type="submit">Remove</button>
-                                </form>
-                            {% endif %}
-                            {% if member.is_self %}<span>No actions available for your own account.</span>{% endif %}
-                            {% if !member.can_change_role && !member.can_remove && !member.is_self %}<span>No actions available.</span>{% endif %}
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
+    <section aria-label="Organization people" class="member-panel">
+        <ul class="member-list">
+            {% for member in members %}
+            <li class="member-row">
+                <span aria-hidden="true" class="member-avatar">♙</span>
+                <div class="member-identity">
+                    <div class="member-name-line">
+                        <strong>{{ member.email }}</strong>
+                        {% if member.is_self %}<span class="you-badge">You</span>{% endif %}
+                    </div>
+                    <span class="member-meta">Joined {{ member.joined_at }}</span>
+                </div>
+                <div class="member-controls">
+                    <span class="role-badge role-{{ member.role_class }}">{{ member.role }}</span>
+                    {% if member.can_change_role %}
+                    <details class="member-role-editor">
+                        <summary aria-label="Edit role for {{ member.email }}" title="Edit role"><span
+                                aria-hidden="true">✎</span></summary>
+                        <form action="/members/{{ member.id }}/role" method="post">
+                            <label class="visually-hidden" for="member-role-{{ member.id }}">Change role for {{
+                                member.email }}</label>
+                            <select id="member-role-{{ member.id }}" name="role" required>
+                                {% if member.is_owner %}
+                                <option disabled selected value="">Choose a role</option>
+                                {% endif %}
+                                {% for option in member.role_options %}
+                                <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>
+                                    {{ option.label }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <button class="role-save-button" type="submit">Save</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                    {% if member.can_remove %}
+                    <form action="/members/{{ member.id }}/remove" method="post"
+                          onsubmit="return confirm('Remove this member from the organization?')">
+                        <button aria-label="Remove {{ member.email }}" class="member-icon-button remove-button"
+                                title="Remove member" type="submit">×
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+
+            {% for invitation in invitations %}
+            <li class="member-row invitation-row">
+                <span aria-hidden="true" class="member-avatar invitation-avatar">✉</span>
+                <div class="member-identity">
+                    <div class="member-name-line"><strong>{{ invitation.email }}</strong><span class="pending-badge">Invited</span>
+                    </div>
+                    <span class="member-meta">Expires {{ invitation.expires_at }}</span>
+                </div>
+                <div class="member-controls">
+                    <span class="role-badge role-{{ invitation.role_class }}">{{ invitation.role }}</span>
+                    {% if can_manage_members %}
+                    <form action="/members/invitations/{{ invitation.id }}/revoke" method="post"
+                          onsubmit="return confirm('Revoke this pending invitation?')">
+                        <button aria-label="Revoke invitation for {{ invitation.email }}"
+                                class="member-icon-button remove-button"
+                                title="Revoke invitation" type="submit">×
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+
+            {% if can_manage_members %}
+            <li class="member-add-row">
+                <button class="invite-trigger" id="open-invite-dialog" type="button">
+                    <span aria-hidden="true" class="invite-plus">+</span>
+                    <span><strong>Invite a member</strong><small>Add someone to your organization</small></span>
+                </button>
+            </li>
+            {% endif %}
+        </ul>
+        <p class="invitation-footnote">Invitations are single-use links and expire after seven days.</p>
     </section>
 
     {% if can_manage_members %}
-    <section class="management-section">
-        <h3>Invite a member</h3>
-        <form class="management-form" action="/members/invitations" method="post">
-            <label>Email <input type="email" name="email" required maxlength="254"></label>
-            <label>Role
-                <select name="role" required>
-                    <option value="member">Member</option>
-                    <option value="recruiter">Recruiter</option>
-                    <option value="admin">Admin</option>
-                </select>
-            </label>
-            <button type="submit">Create invitation</button>
+    <dialog aria-labelledby="invite-dialog-title" class="member-dialog" id="invite-member-dialog">
+        <form action="/members/invitations" class="member-dialog-content" method="post">
+            <div class="member-dialog-header">
+                <div>
+                    <h2 id="invite-dialog-title">Invite a member</h2>
+                    <p>They’ll join as a Member. You can update their role later.</p>
+                </div>
+                <button aria-label="Close" class="member-dialog-close" data-close-invite-dialog type="button">×</button>
+            </div>
+            <label class="invite-email-label" for="invite-email">Email address</label>
+            <input autocomplete="email" id="invite-email" maxlength="254" name="email" placeholder="name@example.com"
+                   required type="email">
+            <div class="member-dialog-actions">
+                <button class="invite-cancel-button" data-close-invite-dialog type="button">Cancel</button>
+                <button class="invite-submit-button" type="submit">Create invite link</button>
+            </div>
         </form>
-    </section>
+    </dialog>
     {% endif %}
-
-    <section class="management-section">
-        <h3>Pending invitations</h3>
-        <div class="management-table-scroll">
-            <table class="management-table">
-                <thead><tr><th>Email</th><th>Role</th><th>Expiration date</th>{% if can_manage_members %}<th>Available actions</th>{% endif %}</tr></thead>
-                <tbody>
-                {% for invitation in invitations %}
-                    <tr>
-                        <td>{{ invitation.email }}</td>
-                        <td>{{ invitation.role }}</td>
-                        <td>{{ invitation.expires_at }}</td>
-                        {% if can_manage_members %}
-                            <td>
-                                <form action="/members/invitations/{{ invitation.id }}/revoke" method="post" onsubmit="return confirm('Revoke this pending invitation?')">
-                                    <button class="danger-button" type="submit">Revoke</button>
-                                </form>
-                            </td>
-                        {% endif %}
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <p>Invitation codes are not displayed here. Each link is single-use and expires after seven days.</p>
-    </section>
 </section>
+{% endblock %}
+
+{% block scripts %}
+{% if can_manage_members %}
+<script src="/assets/js/members.js" type="module"></script>{% endif %}
 {% endblock %}

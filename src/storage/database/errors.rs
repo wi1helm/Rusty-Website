@@ -38,3 +38,15 @@ impl From<sqlx::Error> for CreateOrganizationError {
         Self::Database(DatabaseError::Sqlx(error))
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+pub enum CreateMemberError {
+    #[error("owner role cannot be assigned through an invitation")]
+    InvalidRole,
+
+    #[error("member already exists")]
+    MemberAlreadyExists,
+
+    #[error("database error")]
+    Database(#[from] DatabaseError),
+}

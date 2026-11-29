@@ -15,7 +15,8 @@ pub struct NewOrganization {
 }
 
 /// Defines the roles a member can have within an organization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum OrganizationRole {
     /// Has full control over the organization.
     Owner,
@@ -102,16 +103,6 @@ pub struct DatabaseMember {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone)]
-pub struct DatabaseInvitation {
-    pub id: i64,
-    pub organization_id: i64,
-    pub email: String,
-    pub role: OrganizationRole,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberManagementOutcome {
     Updated,
@@ -126,27 +117,6 @@ pub enum OrganizationUpdateOutcome {
     NotFound,
     Forbidden,
     Conflict,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InvitationCreateOutcome {
-    Created,
-    Forbidden,
-    Conflict,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InvitationActionOutcome {
-    Updated,
-    NotFound,
-    Forbidden,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InvitationAcceptOutcome {
-    Accepted(i64),
-    Invalid,
-    EmailAlreadyExists,
 }
 
 /// Represents the credentials required to authenticate a member.

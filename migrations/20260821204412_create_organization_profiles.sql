@@ -8,8 +8,8 @@ CREATE TABLE organization_profiles (
     display_name TEXT NOT NULL,
     about TEXT NOT NULL DEFAULT '',
 
-    updated_by_member_id BIGINT NOT NULL
-       REFERENCES organization_members(id),
+    updated_by_member_id BIGINT
+       REFERENCES organization_members(id) ON DELETE SET NULL,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

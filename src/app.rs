@@ -15,7 +15,7 @@ use crate::{
     auth::{Authenticator, session::SessionManager},
     config::{AppConfig, CookieConfig},
     routes,
-    services::{organization_management::OrganizationManagementService, profile::ProfileService},
+    services::{management::ManagementService, profile::ProfileService, registration::RegistrationService, settings::SettingsService},
     storage::{
         cache::{Cache, redis::RedisCache},
         database::{MemberRepository, OrganizationRepository, PositionRepository, ProfileRepository, postgres::PostgresDatabase},
@@ -115,11 +115,13 @@ impl App {
     fn build_router(dependencies: AppDependencies) -> Router {
         let passwords = Arc::new(crate::auth::password::PasswordService::new(dependencies.argon2_max_concurrency));
         let rate_limiter = Arc::new(crate::services::rate_limiter::RateLimiter::new(dependencies.cache.clone(), dependencies.rate_limits, dependencies.rate_limit_hmac_key, dependencies.trusted_proxies));
-        let session_manager = Self::build_session_manager(dependencies.cache);
+        let session_manager = Self::build_session_manager(dependencies.cache.clone());
         let authenticator = Self::build_authenticator(dependencies.member_repository.clone(), session_manager.clone(), passwords.clone());
 
         let profile_service = Arc::new(ProfileService::new(dependencies.organization_repository.clone(), dependencies.profile_repository.clone(), dependencies.position_repository.clone(), dependencies.object_storage.clone()));
-        let organization_management_service = Arc::new(OrganizationManagementService::new(dependencies.organization_repository.clone(), dependencies.member_repository.clone()));
+        let management_service = Arc::new(ManagementService::new(dependencies.member_repository.clone(), dependencies.cache.clone()));
+        let settings_service = Arc::new(SettingsService::new(dependencies.organization_repository.clone()));
+        let registration_service = Arc::new(RegistrationService::new(dependencies.organization_repository.clone(), dependencies.member_repository.clone(), dependencies.cache, authenticator.clone(), passwords));
 
         let context = Context {
             organization_repository: dependencies.organization_repository,
@@ -127,10 +129,11 @@ impl App {
             profile_repository: dependencies.profile_repository,
             position_repository: dependencies.position_repository,
             profile_service,
-            organization_management_service,
+            management_service,
+            settings_service,
+            registration_service,
             public_object_storage: dependencies.object_storage,
             authenticator,
-            password_service: passwords,
             rate_limiter,
             session_manager,
             cookies: dependencies.cookies,
@@ -184,8 +187,8 @@ mod tests {
         storage::{
             cache::CacheError,
             database::{
-                CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseInvitation, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, InvitationAcceptOutcome, InvitationActionOutcome, InvitationCreateOutcome, MemberCredentials, MemberManagementOutcome, NewMember, NewOrganization, NewPosition,
-                NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole, OrganizationUpdateOutcome, UpdateProfile,
+                CreateMemberError, CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, MemberManagementOutcome, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole,
+                OrganizationUpdateOutcome, UpdateProfile,
             },
             object::ObjectStorageError,
         },
@@ -235,26 +238,14 @@ mod tests {
         async fn update_organization_slug(&self, _organization_id: i64, _actor_id: i64, _slug: &str) -> Result<OrganizationUpdateOutcome, DatabaseError> {
             Ok(OrganizationUpdateOutcome::NotFound)
         }
-
-        async fn find_pending_invitations(&self, _organization_id: i64) -> Result<Vec<DatabaseInvitation>, DatabaseError> {
-            Ok(Vec::new())
-        }
-
-        async fn create_invitation(&self, _organization_id: i64, _actor_id: i64, _email: &str, _role: OrganizationRole, _token_hash: &str, _expires_at: chrono::DateTime<chrono::Utc>) -> Result<InvitationCreateOutcome, DatabaseError> {
-            Ok(InvitationCreateOutcome::Forbidden)
-        }
-
-        async fn revoke_invitation(&self, _organization_id: i64, _actor_id: i64, _invitation_id: i64) -> Result<InvitationActionOutcome, DatabaseError> {
-            Ok(InvitationActionOutcome::NotFound)
-        }
-
-        async fn accept_invitation(&self, _token_hash: &str, _password_hash: &str) -> Result<InvitationAcceptOutcome, DatabaseError> {
-            Ok(InvitationAcceptOutcome::Invalid)
-        }
     }
 
     #[async_trait]
     impl MemberRepository for FakeDependencies {
+        async fn create_invited_member(&self, _organization_id: i64, _member: NewMember) -> Result<i64, CreateMemberError> {
+            Err(CreateMemberError::MemberAlreadyExists)
+        }
+
         async fn find_member_credentials_by_email(&self, _email: &str) -> Result<Option<MemberCredentials>, DatabaseError> {
             self.login_calls.fetch_add(1, Ordering::SeqCst);
             if self.login_database_unavailable.load(Ordering::SeqCst) {

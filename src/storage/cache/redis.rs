@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use redis::AsyncCommands;
 use redis::aio::MultiplexedConnection;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-use super::{Cache, CacheError};
+use super::{Cache, CacheError, CachedInvitation};
 
 /// Redis-backed implementation of the `Cache` trait.
 ///
@@ -112,4 +113,159 @@ impl Cache for RedisCache {
         let (count, remaining_ms): (u64, i64) = redis::Script::new(SCRIPT).key(key).arg(ttl_ms).invoke_async(&mut connection).await?;
         Ok((count, Duration::from_millis(remaining_ms.max(1) as u64)))
     }
+
+    async fn create_invitation(&self, invitation: &CachedInvitation) -> Result<bool, CacheError> {
+        const SCRIPT: &str = r#"
+            if redis.call('EXISTS', KEYS[1]) == 1 or redis.call('EXISTS', KEYS[2]) == 1 or redis.call('EXISTS', KEYS[3]) == 1 then
+                return 0
+            end
+            redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
+            redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
+            redis.call('SET', KEYS[3], ARGV[2], 'PX', ARGV[3])
+            redis.call('SADD', KEYS[4], ARGV[2])
+            return 1
+        "#;
+
+        let ttl_ms = invitation.expires_at.signed_duration_since(chrono::Utc::now()).num_milliseconds();
+        if ttl_ms <= 0 {
+            return Ok(false);
+        }
+        let data = serde_json::to_vec(invitation)?;
+        let id = invitation.id.as_str();
+        let data_key = invitation_data_key(invitation.organization_id, id);
+        let code_key = invitation_code_key(&invitation.code);
+        let email_key = invitation_email_key(invitation.organization_id, &invitation.email);
+        let organization_key = invitation_organization_key(invitation.organization_id);
+        let mut connection = self.connection.clone();
+        let created: i64 = redis::Script::new(SCRIPT).key(data_key).key(code_key).key(email_key).key(organization_key).arg(data).arg(format!("{}:{id}", invitation.organization_id)).arg(ttl_ms).invoke_async(&mut connection).await?;
+        Ok(created == 1)
+    }
+
+    async fn find_invitation_by_code(&self, code: &str) -> Result<Option<CachedInvitation>, CacheError> {
+        let mut connection = self.connection.clone();
+        let Some(reference): Option<String> = connection.get(invitation_code_key(code)).await? else {
+            return Ok(None);
+        };
+        let Some((organization_id, id)) = parse_invitation_reference(&reference) else {
+            return Ok(None);
+        };
+        let Some(data): Option<Vec<u8>> = connection.get(invitation_data_key(organization_id, id)).await? else {
+            return Ok(None);
+        };
+        let invitation: CachedInvitation = serde_json::from_slice(&data)?;
+        if invitation.organization_id != organization_id || invitation.id != id || invitation.code != code || invitation.expires_at <= chrono::Utc::now() {
+            return Ok(None);
+        }
+        Ok(Some(invitation))
+    }
+
+    async fn list_invitations(&self, organization_id: i64) -> Result<Vec<CachedInvitation>, CacheError> {
+        const SCRIPT: &str = r#"
+            local invitations = {}
+            local ids = redis.call('SMEMBERS', KEYS[1])
+            for _, id in ipairs(ids) do
+                local value = redis.call('GET', ARGV[1] .. id)
+                if value then
+                    table.insert(invitations, value)
+                else
+                    redis.call('SREM', KEYS[1], id)
+                end
+            end
+            return invitations
+        "#;
+        let mut connection = self.connection.clone();
+        let records: Vec<Vec<u8>> = redis::Script::new(SCRIPT).key(invitation_organization_key(organization_id)).arg(format!("organization-invitation:data:{organization_id}:")).invoke_async(&mut connection).await?;
+        let now = chrono::Utc::now();
+        let mut invitations = records.into_iter().map(|record| serde_json::from_slice::<CachedInvitation>(&record)).collect::<Result<Vec<_>, _>>()?;
+        invitations.retain(|invitation| invitation.organization_id == organization_id && invitation.expires_at > now);
+        invitations.sort_by_key(|invitation| std::cmp::Reverse(invitation.created_at));
+        Ok(invitations)
+    }
+
+    async fn revoke_invitation(&self, organization_id: i64, id: &str) -> Result<bool, CacheError> {
+        const SCRIPT: &str = r#"
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+                return 0
+            end
+            if redis.call('EXISTS', KEYS[2]) == 0 then
+                return 0
+            end
+            if redis.call('GET', KEYS[3]) ~= ARGV[1] then
+                return 0
+            end
+            redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+            redis.call('SREM', KEYS[4], ARGV[2])
+            return 1
+        "#;
+        let mut connection = self.connection.clone();
+        let Some(data): Option<Vec<u8>> = connection.get(invitation_data_key(organization_id, id)).await? else {
+            return Ok(false);
+        };
+        let invitation: CachedInvitation = serde_json::from_slice(&data)?;
+        if invitation.organization_id != organization_id || invitation.id != id || invitation.expires_at <= chrono::Utc::now() {
+            return Ok(false);
+        }
+        let code_key = invitation_code_key(&invitation.code);
+        let email_key = invitation_email_key(organization_id, &invitation.email);
+        let invitation_reference = format!("{organization_id}:{id}");
+        let revoked: i64 = redis::Script::new(SCRIPT).key(code_key).key(invitation_data_key(organization_id, id)).key(email_key).key(invitation_organization_key(organization_id)).arg(invitation_reference).arg(id).invoke_async(&mut connection).await?;
+        Ok(revoked == 1)
+    }
+
+    async fn consume_invitation(&self, code: &str) -> Result<Option<CachedInvitation>, CacheError> {
+        const SCRIPT: &str = r#"
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+                return nil
+            end
+            if redis.call('GET', KEYS[3]) ~= ARGV[1] then
+                return nil
+            end
+            local value = redis.call('GET', KEYS[2])
+            if not value then
+                return nil
+            end
+            redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+            redis.call('SREM', KEYS[4], ARGV[2])
+            return value
+        "#;
+        let Some(invitation) = self.find_invitation_by_code(code).await? else {
+            return Ok(None);
+        };
+        let mut connection = self.connection.clone();
+        let data: Option<Vec<u8>> =
+            redis::Script::new(SCRIPT).key(invitation_code_key(code)).key(invitation_data_key(invitation.organization_id, &invitation.id)).key(invitation_email_key(invitation.organization_id, &invitation.email)).key(invitation_organization_key(invitation.organization_id)).arg(format!("{}:{}", invitation.organization_id, invitation.id)).arg(&invitation.id).invoke_async(&mut connection).await?;
+        let Some(data) = data else {
+            return Ok(None);
+        };
+        let invitation: CachedInvitation = serde_json::from_slice(&data)?;
+        if invitation.expires_at <= chrono::Utc::now() {
+            return Ok(None);
+        }
+        Ok(Some(invitation))
+    }
+}
+
+fn invitation_data_key(organization_id: i64, id: &str) -> String {
+    format!("organization-invitation:data:{organization_id}:{id}")
+}
+
+fn invitation_code_key(code: &str) -> String {
+    format!("organization-invitation:code:{}", digest(code))
+}
+
+fn invitation_email_key(organization_id: i64, email: &str) -> String {
+    format!("organization-invitation:email:{organization_id}:{}", digest(&email.trim().to_ascii_lowercase()))
+}
+
+fn invitation_organization_key(organization_id: i64) -> String {
+    format!("organization-invitation:organization:{organization_id}")
+}
+
+fn digest(value: &str) -> String {
+    hex::encode(Sha256::digest(value.as_bytes()))
+}
+
+fn parse_invitation_reference(value: &str) -> Option<(i64, &str)> {
+    let (organization_id, id) = value.split_once(':')?;
+    Some((organization_id.parse().ok()?, id))
 }

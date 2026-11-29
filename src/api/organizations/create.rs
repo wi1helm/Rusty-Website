@@ -7,7 +7,7 @@ use crate::api::response::ApiRedirectResponse;
 use crate::api::validation::{is_valid_email, is_valid_name, is_valid_password};
 use crate::auth::cookie::with_session_cookie;
 use crate::routes::is_reserved_organization_slug;
-use crate::services::registration::{self, RegistrationError};
+use crate::services::registration::RegistrationError;
 use crate::storage::database::{CreateOrganizationError, NewOrganization};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -94,7 +94,7 @@ pub async fn create(State(context): State<Context>, Json(input): Json<CreationRe
 
     let organization = NewOrganization { name: validated.name, slug };
 
-    let session = match registration::create_organization(context.organization_repository.as_ref(), context.authenticator.as_ref(), context.password_service.as_ref(), organization, validated.email, validated.password).await {
+    let session = match context.registration_service.create_organization(organization, validated.email, validated.password).await {
         Ok(session) => session,
         Err(RegistrationError::Organization(error)) => {
             let (status, code, message) = create_error(error);
@@ -109,6 +109,10 @@ pub async fn create(State(context): State<Context>, Json(input): Json<CreationRe
         }
         Err(RegistrationError::Authentication(error)) => {
             tracing::error!(?error, "failed to establish signup session");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+        }
+        Err(error) => {
+            tracing::error!(?error, "failed to create organization account");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
         }
     };

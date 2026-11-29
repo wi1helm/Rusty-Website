@@ -1,7 +1,7 @@
-use super::mapping::member::{MemberCredentialsRow, MemberWithOrganizationRow, map_member_credentials, map_member_with_organization};
+use super::mapping::member::{MemberWithOrganizationRow, map_member_with_organization};
 use super::{
-    CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseInvitation, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePositionConnection, DatabaseProfile, InvitationAcceptOutcome, InvitationActionOutcome, InvitationCreateOutcome, MemberCredentials, MemberManagementOutcome, MemberRepository, NewMember, NewOrganization, NewPosition,
-    NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink, OrganizationRepository, OrganizationRole, OrganizationUpdateOutcome, PositionRepository, ProfileImageType, ProfileRepository, UpdateProfile,
+    CreateMemberError, CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePositionConnection, DatabaseProfile, MemberCredentials, MemberManagementOutcome, MemberRepository, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink,
+    OrganizationRepository, OrganizationRole, OrganizationUpdateOutcome, PositionRepository, ProfileImageType, ProfileRepository, UpdateProfile,
 };
 use crate::storage::database::data::DatabasePosition;
 use crate::storage::database::mapping::position::{PositionRow, map_positions};
@@ -237,104 +237,42 @@ impl OrganizationRepository for PostgresDatabase {
         tx.commit().await?;
         Ok(OrganizationUpdateOutcome::Updated)
     }
-
-    async fn find_pending_invitations(&self, organization_id: i64) -> Result<Vec<DatabaseInvitation>, DatabaseError> {
-        let rows = sqlx::query_as::<_, (i64, i64, String, String, DateTime<Utc>, DateTime<Utc>)>("SELECT id, organization_id, email, role, expires_at, created_at FROM organization_invitations WHERE organization_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW() ORDER BY created_at DESC").bind(organization_id).fetch_all(&self.pool).await?;
-
-        rows.into_iter()
-            .map(|(id, organization_id, email, role, expires_at, created_at)| {
-                let role = OrganizationRole::from_str(&role).ok_or_else(|| DatabaseError::InvalidOrganizationRole(role))?;
-                Ok(DatabaseInvitation { id, organization_id, email, role, expires_at, created_at })
-            })
-            .collect()
-    }
-
-    async fn create_invitation(&self, organization_id: i64, actor_id: i64, email: &str, role: OrganizationRole, token_hash: &str, expires_at: DateTime<Utc>) -> Result<InvitationCreateOutcome, DatabaseError> {
-        if role == OrganizationRole::Owner {
-            return Ok(InvitationCreateOutcome::Forbidden);
-        }
-
-        let mut tx = self.pool.begin().await?;
-        let organization_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM organizations WHERE id = $1 FOR UPDATE").bind(organization_id).fetch_optional(&mut *tx).await?;
-        if organization_exists.is_none() {
-            return Ok(InvitationCreateOutcome::Forbidden);
-        }
-        let actor_role = sqlx::query_scalar::<_, String>("SELECT role FROM organization_members WHERE id = $1 AND organization_id = $2").bind(actor_id).bind(organization_id).fetch_optional(&mut *tx).await?;
-        if !actor_role.as_deref().is_some_and(|value| matches!(OrganizationRole::from_str(value), Some(OrganizationRole::Admin | OrganizationRole::Owner))) {
-            return Ok(InvitationCreateOutcome::Forbidden);
-        }
-
-        sqlx::query("UPDATE organization_invitations SET revoked_at = NOW() WHERE organization_id = $1 AND lower(email) = lower($2) AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= NOW()").bind(organization_id).bind(email).execute(&mut *tx).await?;
-        let insert = sqlx::query("INSERT INTO organization_invitations (organization_id, email, role, token_hash, expires_at, created_by_member_id) VALUES ($1, $2, $3, $4, $5, $6)").bind(organization_id).bind(email).bind(role.as_str()).bind(token_hash).bind(expires_at).bind(actor_id).execute(&mut *tx).await;
-        if let Err(error) = insert {
-            if is_unique_violation(&error) {
-                return Ok(InvitationCreateOutcome::Conflict);
-            }
-            return Err(DatabaseError::Sqlx(error));
-        }
-        tx.commit().await?;
-        Ok(InvitationCreateOutcome::Created)
-    }
-
-    async fn revoke_invitation(&self, organization_id: i64, actor_id: i64, invitation_id: i64) -> Result<InvitationActionOutcome, DatabaseError> {
-        let mut tx = self.pool.begin().await?;
-        let organization_exists = sqlx::query_scalar::<_, i64>("SELECT id FROM organizations WHERE id = $1 FOR UPDATE").bind(organization_id).fetch_optional(&mut *tx).await?;
-        if organization_exists.is_none() {
-            return Ok(InvitationActionOutcome::NotFound);
-        }
-        let actor_role = sqlx::query_scalar::<_, String>("SELECT role FROM organization_members WHERE id = $1 AND organization_id = $2").bind(actor_id).bind(organization_id).fetch_optional(&mut *tx).await?;
-        if !actor_role.as_deref().is_some_and(|value| matches!(OrganizationRole::from_str(value), Some(OrganizationRole::Admin | OrganizationRole::Owner))) {
-            return Ok(InvitationActionOutcome::Forbidden);
-        }
-
-        let result = sqlx::query("UPDATE organization_invitations SET revoked_at = NOW() WHERE id = $1 AND organization_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW()").bind(invitation_id).bind(organization_id).execute(&mut *tx).await?;
-        if result.rows_affected() == 0 {
-            return Ok(InvitationActionOutcome::NotFound);
-        }
-        tx.commit().await?;
-        Ok(InvitationActionOutcome::Updated)
-    }
-
-    async fn accept_invitation(&self, token_hash: &str, password_hash: &str) -> Result<InvitationAcceptOutcome, DatabaseError> {
-        let mut tx = self.pool.begin().await?;
-        let invitation = sqlx::query_as::<_, (i64, String, String)>("SELECT organization_id, email, role FROM organization_invitations WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE").bind(token_hash).fetch_optional(&mut *tx).await?;
-        let Some((organization_id, email, role)) = invitation else {
-            return Ok(InvitationAcceptOutcome::Invalid);
-        };
-        let role = OrganizationRole::from_str(&role).ok_or_else(|| DatabaseError::InvalidOrganizationRole(role))?;
-        let insert = sqlx::query_scalar::<_, i64>("INSERT INTO organization_members (organization_id, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id").bind(organization_id).bind(email).bind(password_hash).bind(role.as_str()).fetch_one(&mut *tx).await;
-        let member_id = match insert {
-            Ok(member_id) => member_id,
-            Err(error) if is_unique_violation(&error) => return Ok(InvitationAcceptOutcome::EmailAlreadyExists),
-            Err(error) => return Err(DatabaseError::Sqlx(error)),
-        };
-        sqlx::query("UPDATE organization_invitations SET accepted_at = NOW() WHERE token_hash = $1").bind(token_hash).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(InvitationAcceptOutcome::Accepted(member_id))
-    }
 }
 
 #[async_trait]
 impl MemberRepository for PostgresDatabase {
+    async fn create_invited_member(&self, organization_id: i64, member: NewMember) -> Result<i64, CreateMemberError> {
+        if member.role == OrganizationRole::Owner {
+            return Err(CreateMemberError::InvalidRole);
+        }
+        sqlx::query_scalar("INSERT INTO organization_members (organization_id, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id")
+            .bind(organization_id)
+            .bind(member.email)
+            .bind(member.password_hash)
+            .bind(member.role.as_str())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| if is_unique_violation(&error) { CreateMemberError::MemberAlreadyExists } else { CreateMemberError::Database(DatabaseError::Sqlx(error)) })
+    }
+
     async fn find_member_credentials_by_email(&self, email: &str) -> Result<Option<MemberCredentials>, DatabaseError> {
-        let Some(row) = sqlx::query_as!(
-            MemberCredentialsRow,
+        let Some((member_id, password_hash)) = sqlx::query_as::<_, (i64, String)>(
             r#"
             SELECT
                 id AS member_id,
                 password_hash
             FROM organization_members
-            WHERE email = $1
+            WHERE lower(email) = lower($1)
             "#,
-            email,
         )
+        .bind(email)
         .fetch_optional(&self.pool)
         .await?
         else {
             return Ok(None);
         };
 
-        Ok(Some(map_member_credentials(row)))
+        Ok(Some(MemberCredentials { member_id, password_hash }))
     }
 
     /// Finds a member by their ID, including their organization.

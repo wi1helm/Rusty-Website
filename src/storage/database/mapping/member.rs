@@ -1,11 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use crate::storage::database::{DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, MemberCredentials, OrganizationRole};
-
-pub struct MemberCredentialsRow {
-    pub member_id: i64,
-    pub password_hash: String,
-}
+use crate::storage::database::{DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, OrganizationRole};
 
 pub struct MemberWithOrganizationRow {
     pub member_id: i64,
@@ -19,10 +14,6 @@ pub struct MemberWithOrganizationRow {
     pub organization_name: String,
     pub organization_slug: String,
     pub organization_created_at: DateTime<Utc>,
-}
-
-pub fn map_member_credentials(row: MemberCredentialsRow) -> MemberCredentials {
-    MemberCredentials { member_id: row.member_id, password_hash: row.password_hash }
 }
 
 pub fn map_member_with_organization(row: MemberWithOrganizationRow) -> Result<DatabaseMemberWithOrganization, DatabaseError> {
