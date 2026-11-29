@@ -1,0 +1,96 @@
+.management-page {
+    width: min(100% - 2rem, 960px);
+    margin: 2rem auto;
+}
+
+.management-section {
+    margin: 1.5rem 0;
+    padding: 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.management-section h3 {
+    margin-top: 0;
+}
+
+.management-table-scroll {
+    overflow-x: auto;
+}
+
+.management-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.management-table th,
+.management-table td {
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+
+.management-actions,
+.management-actions form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.management-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+}
+
+.management-form label {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.management-form input,
+.management-form select,
+.management-table select {
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.management-page button {
+    padding: 0.55rem 0.8rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--primary);
+    color: white;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.management-page button.danger-button {
+    background: #a4262c;
+}
+
+.management-notice {
+    padding: 0.8rem 1rem;
+    background: #e8f4ea;
+    border: 1px solid #b7dfbc;
+    border-radius: 6px;
+}
+
+.muted-note {
+    color: var(--muted);
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}

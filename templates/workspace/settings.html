@@ -1,0 +1,38 @@
+{% extends "workspace/base.html" %}
+
+{% block title %}Organization settings - {{ organization_name }}{% endblock %}
+
+{% block site_styles %}
+<link rel="stylesheet" href="/assets/css/organization_management.css">
+{% endblock %}
+
+{% block workspace_content %}
+<section class="management-page">
+    <h2>Organization settings</h2>
+    {% if !notice.is_empty() %}<p class="management-notice" role="status">{{ notice }}</p>{% endif %}
+
+    <section class="management-section">
+        <h3>General</h3>
+        <p><strong>Organization name:</strong> {{ organization_name }} <span class="muted-note">(display-only)</span></p>
+        <p><strong>Public URL:</strong> /{{ slug }}</p>
+        {% if can_manage_settings %}
+            <form class="management-form" action="/settings/slug" method="post">
+                <label for="organization-slug">Organization slug</label>
+                <input id="organization-slug" name="slug" value="{{ slug }}" minlength="2" maxlength="63" required autocomplete="off">
+                <p class="muted-note">Use letters, numbers, and hyphens. Existing public URLs will redirect.</p>
+                <button type="submit">Save slug</button>
+            </form>
+        {% endif %}
+    </section>
+
+    <section class="management-section">
+        <h3>Visibility</h3>
+        <p><strong>Region:</strong> Coming soon. Regional visibility will be introduced with future public search functionality.</p>
+    </section>
+
+    <section class="management-section">
+        <h3>Ownership</h3>
+        <p>Ownership transfer will be implemented separately.</p>
+    </section>
+</section>
+{% endblock %}

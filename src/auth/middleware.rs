@@ -183,7 +183,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
     // `Session` remains an internal authentication concern. Downstream
     // handlers receive `AuthenticatedUser` instead, which contains only the
     // identity and organization context they need.
-    let authenticated_user = AuthenticatedUser { member_id: member_with_organization.member.id, organization: AssociatedOrganization { id: member_with_organization.organization.id, name: member_with_organization.organization.name } };
+    let authenticated_user = AuthenticatedUser { member_id: member_with_organization.member.id, role: member_with_organization.member.role, organization: AssociatedOrganization { id: member_with_organization.organization.id, name: member_with_organization.organization.name } };
 
     // Store the authenticated user context in the request's extensions so
     // downstream handlers can extract it without needing to read the session
@@ -211,7 +211,7 @@ mod tests {
     use super::*;
     use crate::storage::{
         cache::{Cache, CacheError},
-        database::{DatabaseError, DatabaseMemberWithOrganization, MemberCredentials, MemberRepository},
+        database::{DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, MemberCredentials, MemberManagementOutcome, MemberRepository, OrganizationRole},
     };
     use async_trait::async_trait;
     use axum::{
@@ -255,6 +255,18 @@ mod tests {
 
         async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
             Ok(None)
+        }
+
+        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+            Ok(Vec::new())
+        }
+
+        async fn update_member_role(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64, _role: OrganizationRole) -> Result<MemberManagementOutcome, DatabaseError> {
+            Ok(MemberManagementOutcome::NotFound)
+        }
+
+        async fn remove_member(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64) -> Result<MemberManagementOutcome, DatabaseError> {
+            Ok(MemberManagementOutcome::NotFound)
         }
     }
 

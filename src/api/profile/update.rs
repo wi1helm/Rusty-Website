@@ -78,6 +78,10 @@ impl PartialEq<ValidatedUpdateRequest> for DatabaseProfile {
 }
 
 pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<UpdateRequest>) -> impl IntoResponse {
+    if !user.role.can_edit_profiles() {
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+    }
+
     let validated = match input.validate() {
         Ok(validated) => validated,
         Err(UpdateRequestValidationError::InvalidDisplayName) => {

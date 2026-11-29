@@ -21,7 +21,7 @@ const IMAGES_PATH: &str = "/images/{*key}";
 const ASSETS_PATH: &str = "/assets";
 
 pub(crate) fn is_reserved_organization_slug(slug: &str) -> bool {
-    [auth::LOGIN_PATH, organizations::CREATE_PATH, organizations::ORGANIZATION_PATH, workspace::DASHBOARD_PATH, profile::PROFILE_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH].iter().any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
+    [auth::LOGIN_PATH, organizations::CREATE_PATH, organizations::ORGANIZATION_PATH, workspace::DASHBOARD_PATH, workspace::MEMBERS_PATH, workspace::SETTINGS_PATH, organizations::JOIN_PATH, profile::PROFILE_PATH, API_PATH, IMAGES_PATH, ASSETS_PATH].iter().any(|path| path.strip_prefix('/').and_then(|path| path.split('/').next()) == Some(slug))
 }
 
 /// Builds the complete application router.
@@ -33,7 +33,7 @@ pub(crate) fn is_reserved_organization_slug(slug: &str) -> bool {
 pub fn router(context: Context) -> Router {
     Router::new()
         .merge(auth::router())
-        .merge(organizations::router())
+        .merge(organizations::router(context.clone()))
         .merge(profile::router(context.clone()))
         .merge(workspace::router(context.clone()))
         .nest(API_PATH, api::router(context.clone()))

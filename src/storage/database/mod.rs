@@ -7,9 +7,13 @@ pub mod postgres;
 
 pub use errors::{CreateOrganizationError, DatabaseError};
 
-pub use data::{DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile, NewProfileImage, NewProfileLink, OrganizationRole, PositionStatus, ProfileImageType, UpdateProfile};
+pub use data::{
+    DatabaseImage, DatabaseInvitation, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, InvitationAcceptOutcome, InvitationActionOutcome, InvitationCreateOutcome, MemberCredentials, MemberManagementOutcome, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewPositionStatus, NewProfile,
+    NewProfileImage, NewProfileLink, OrganizationRole, OrganizationUpdateOutcome, PositionStatus, ProfileImageType, UpdateProfile,
+};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 
 #[async_trait]
 pub trait OrganizationRepository: Send + Sync {
@@ -31,6 +35,21 @@ pub trait OrganizationRepository: Send + Sync {
     /// Returns `Some(organization)` if the organization exists, or `None` if it does not.
     /// Returns an error if the database operation fails.
     async fn find_organization_by_slug(&self, slug: &str) -> Result<Option<DatabaseOrganization>, DatabaseError>;
+
+    /// Updates an organization's slug and retains its previous public slug as a redirect.
+    async fn update_organization_slug(&self, organization_id: i64, actor_id: i64, slug: &str) -> Result<OrganizationUpdateOutcome, DatabaseError>;
+
+    /// Lists unaccepted, unrevoked invitations that have not expired.
+    async fn find_pending_invitations(&self, organization_id: i64) -> Result<Vec<DatabaseInvitation>, DatabaseError>;
+
+    /// Creates an invitation using a one-way token hash and a fixed expiration.
+    async fn create_invitation(&self, organization_id: i64, actor_id: i64, email: &str, role: OrganizationRole, token_hash: &str, expires_at: DateTime<Utc>) -> Result<InvitationCreateOutcome, DatabaseError>;
+
+    /// Revokes a pending invitation, scoped to the current organization and actor.
+    async fn revoke_invitation(&self, organization_id: i64, actor_id: i64, invitation_id: i64) -> Result<InvitationActionOutcome, DatabaseError>;
+
+    /// Atomically accepts a valid invitation and creates its member account.
+    async fn accept_invitation(&self, token_hash: &str, password_hash: &str) -> Result<InvitationAcceptOutcome, DatabaseError>;
 }
 
 #[async_trait]
@@ -48,6 +67,15 @@ pub trait MemberRepository: Send + Sync {
     /// or `None` if no matching member is found.
     /// Returns an error if the database operation fails.
     async fn find_member_with_organization_by_member_id(&self, member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError>;
+
+    /// Lists all members of one organization.
+    async fn find_members_by_organization_id(&self, organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError>;
+
+    /// Changes a member role after rechecking actor, target, and owner invariants transactionally.
+    async fn update_member_role(&self, organization_id: i64, actor_id: i64, target_member_id: i64, role: OrganizationRole) -> Result<MemberManagementOutcome, DatabaseError>;
+
+    /// Removes a member after rechecking actor, target, and last-owner invariants transactionally.
+    async fn remove_member(&self, organization_id: i64, actor_id: i64, target_member_id: i64) -> Result<MemberManagementOutcome, DatabaseError>;
 }
 
 #[async_trait]

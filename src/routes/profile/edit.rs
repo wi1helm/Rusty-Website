@@ -18,11 +18,16 @@ pub struct ProfileTemplate {
     pub app_name: &'static str,
     pub year: u16,
     pub organization_name: String,
+    pub can_edit_profiles: bool,
     pub profile_view: ProfileView,
     pub graph_json: String,
 }
 
 pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, CurrentUser(user): CurrentUser) -> Response {
+    if !user.role.can_edit_profiles() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
     let Some(profile) = profile_service.load_by_organization_id(user.organization.id).await else {
         return not_found::get_page();
     };
@@ -36,5 +41,5 @@ pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Curren
         }
     };
 
-    ProfileTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: profile.organization.name.clone(), profile_view: profile, graph_json }.into_response()
+    ProfileTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: profile.organization.name.clone(), can_edit_profiles: true, profile_view: profile, graph_json }.into_response()
 }

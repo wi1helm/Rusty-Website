@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Join organization - {{ app_name }}{% endblock %}
+
+{% block styles %}
+{{ super() }}
+<link rel="stylesheet" href="/assets/css/creation.css">
+{% endblock %}
+
+{% block content %}
+<main class="welcome">
+    <h1>Join an organization</h1>
+    <p>Create your account to accept this invitation.</p>
+    {% if !error.is_empty() %}<p class="error-banner" role="alert">{{ error }}</p>{% endif %}
+    <form action="/join/{{ code }}" method="post">
+        <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+        <label>Confirm password <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+        <button class="button primary" type="submit">Accept invitation</button>
+    </form>
+</main>
+{% endblock %}

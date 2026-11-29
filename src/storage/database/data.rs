@@ -21,6 +21,8 @@ pub enum OrganizationRole {
     Owner,
     /// Can manage the organization with administrative permissions.
     Admin,
+    /// Can edit organization profiles without managing organization access.
+    Recruiter,
     /// Has standard member permissions within the organization.
     Member,
 }
@@ -31,6 +33,7 @@ impl OrganizationRole {
         match self {
             Self::Owner => "owner",
             Self::Admin => "admin",
+            Self::Recruiter => "recruiter",
             Self::Member => "member",
         }
     }
@@ -43,9 +46,18 @@ impl OrganizationRole {
         match value {
             "owner" => Some(Self::Owner),
             "admin" => Some(Self::Admin),
+            "recruiter" => Some(Self::Recruiter),
             "member" => Some(Self::Member),
             _ => None,
         }
+    }
+
+    pub fn can_edit_profiles(self) -> bool {
+        matches!(self, Self::Recruiter | Self::Admin | Self::Owner)
+    }
+
+    pub fn can_manage_organization(self) -> bool {
+        matches!(self, Self::Admin | Self::Owner)
     }
 }
 
@@ -61,7 +73,7 @@ pub struct NewMember {
 }
 
 /// Represents an organization retrieved from the database.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DatabaseOrganization {
     /// The unique identifier of the organization.
     pub id: i64,
@@ -88,6 +100,53 @@ pub struct DatabaseMember {
     pub created_at: DateTime<Utc>,
     /// The timestamp when the member was last updated.
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DatabaseInvitation {
+    pub id: i64,
+    pub organization_id: i64,
+    pub email: String,
+    pub role: OrganizationRole,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberManagementOutcome {
+    Updated,
+    NotFound,
+    Forbidden,
+    LastOwner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrganizationUpdateOutcome {
+    Updated,
+    NotFound,
+    Forbidden,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitationCreateOutcome {
+    Created,
+    Forbidden,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitationActionOutcome {
+    Updated,
+    NotFound,
+    Forbidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitationAcceptOutcome {
+    Accepted(i64),
+    Invalid,
+    EmailAlreadyExists,
 }
 
 /// Represents the credentials required to authenticate a member.
@@ -142,8 +201,8 @@ pub struct DatabaseProfile {
     /// The links associated with the profile.
     pub links: Vec<DatabaseLink>,
 
-    /// The identifier of the member who last updated the profile.
-    pub updated_by_member_id: i64,
+    /// The identifier of the member who last updated the profile, if that member still exists.
+    pub updated_by_member_id: Option<i64>,
     /// The timestamp when the profile was created.
     pub created_at: DateTime<Utc>,
     /// The timestamp when the profile was last updated.

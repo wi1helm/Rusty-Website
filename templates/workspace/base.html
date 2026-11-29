@@ -17,21 +17,17 @@
                 {{ organization_name }}
             </h1>
 
-            <!-- TODO(AUDIT): [LOW] Remove or implement dead workspace navigation (AUDIT-006)
-                 Problem: Members and Settings links have no matching session-required page routes.
-                 Impact: Users are sent to a missing page or a public-profile slug route.
-                 Suggested fix: Implement these pages or remove the links until available.
-                 Reference: GET /members and GET /settings; src/routes/workspace/mod.rs.
-            -->
             <nav class="workspace-nav">
 
                 <a href="/dashboard">
                     Dashboard
                 </a>
 
-                <a href="/profile">
-                    Profile
-                </a>
+                {% if can_edit_profiles %}
+                    <a href="/profile">
+                        Profile
+                    </a>
+                {% endif %}
 
                 <a href="/members">
                     Members

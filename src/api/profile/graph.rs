@@ -133,6 +133,10 @@ impl GraphUpdateRequest {
 }
 
 pub async fn update(State(positions): State<Arc<dyn PositionRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<GraphUpdateRequest>) -> impl IntoResponse {
+    if !user.role.can_edit_profiles() {
+        return crate::api::error::api_error(StatusCode::FORBIDDEN, crate::api::error::ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+    }
+
     let (positions_input, connections) = match input.validate() {
         Ok(graph) => graph,
         Err(()) => {

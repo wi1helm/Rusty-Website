@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::MAX_IMAGE_SIZE;
 use super::validator::ImageValidator;
+use crate::api::error::{ApiErrorCode, api_error};
 use crate::api::profile::get_profile;
 use crate::api::profile::image::normalizer::ImageNormalizer;
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
@@ -29,6 +30,10 @@ struct UploadedImage {
 }
 
 pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(object_storage): State<Arc<dyn ObjectStorage>>, CurrentUser(user): CurrentUser, multipart: Multipart) -> impl IntoResponse {
+    if !user.role.can_edit_profiles() {
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+    }
+
     let uploaded = match parse_multipart(multipart, user.organization.id).await {
         Ok(uploaded) => uploaded,
         Err(status) => return status.into_response(),

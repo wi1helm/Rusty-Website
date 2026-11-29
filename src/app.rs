@@ -15,7 +15,7 @@ use crate::{
     auth::{Authenticator, session::SessionManager},
     config::{AppConfig, CookieConfig},
     routes,
-    services::profile::ProfileService,
+    services::{organization_management::OrganizationManagementService, profile::ProfileService},
     storage::{
         cache::{Cache, redis::RedisCache},
         database::{MemberRepository, OrganizationRepository, PositionRepository, ProfileRepository, postgres::PostgresDatabase},
@@ -119,6 +119,7 @@ impl App {
         let authenticator = Self::build_authenticator(dependencies.member_repository.clone(), session_manager.clone(), passwords.clone());
 
         let profile_service = Arc::new(ProfileService::new(dependencies.organization_repository.clone(), dependencies.profile_repository.clone(), dependencies.position_repository.clone(), dependencies.object_storage.clone()));
+        let organization_management_service = Arc::new(OrganizationManagementService::new(dependencies.organization_repository.clone(), dependencies.member_repository.clone()));
 
         let context = Context {
             organization_repository: dependencies.organization_repository,
@@ -126,6 +127,7 @@ impl App {
             profile_repository: dependencies.profile_repository,
             position_repository: dependencies.position_repository,
             profile_service,
+            organization_management_service,
             public_object_storage: dependencies.object_storage,
             authenticator,
             password_service: passwords,
@@ -181,7 +183,10 @@ mod tests {
         config::CookieSameSite,
         storage::{
             cache::CacheError,
-            database::{CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, MemberCredentials, NewMember, NewOrganization, NewPosition, NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole, UpdateProfile},
+            database::{
+                CreateOrganizationError, DatabaseError, DatabaseImage, DatabaseInvitation, DatabaseLink, DatabaseMember, DatabaseMemberWithOrganization, DatabaseOrganization, DatabasePosition, DatabasePositionConnection, DatabaseProfile, InvitationAcceptOutcome, InvitationActionOutcome, InvitationCreateOutcome, MemberCredentials, MemberManagementOutcome, NewMember, NewOrganization, NewPosition,
+                NewPositionConnection, NewProfileImage, NewProfileLink, OrganizationRole, OrganizationUpdateOutcome, UpdateProfile,
+            },
             object::ObjectStorageError,
         },
     };
@@ -226,6 +231,26 @@ mod tests {
         async fn find_organization_by_slug(&self, _slug: &str) -> Result<Option<DatabaseOrganization>, DatabaseError> {
             Ok(None)
         }
+
+        async fn update_organization_slug(&self, _organization_id: i64, _actor_id: i64, _slug: &str) -> Result<OrganizationUpdateOutcome, DatabaseError> {
+            Ok(OrganizationUpdateOutcome::NotFound)
+        }
+
+        async fn find_pending_invitations(&self, _organization_id: i64) -> Result<Vec<DatabaseInvitation>, DatabaseError> {
+            Ok(Vec::new())
+        }
+
+        async fn create_invitation(&self, _organization_id: i64, _actor_id: i64, _email: &str, _role: OrganizationRole, _token_hash: &str, _expires_at: chrono::DateTime<chrono::Utc>) -> Result<InvitationCreateOutcome, DatabaseError> {
+            Ok(InvitationCreateOutcome::Forbidden)
+        }
+
+        async fn revoke_invitation(&self, _organization_id: i64, _actor_id: i64, _invitation_id: i64) -> Result<InvitationActionOutcome, DatabaseError> {
+            Ok(InvitationActionOutcome::NotFound)
+        }
+
+        async fn accept_invitation(&self, _token_hash: &str, _password_hash: &str) -> Result<InvitationAcceptOutcome, DatabaseError> {
+            Ok(InvitationAcceptOutcome::Invalid)
+        }
     }
 
     #[async_trait]
@@ -244,6 +269,18 @@ mod tests {
                 member: DatabaseMember { id: member_id, organization_id: 1, email: "member@example.com".to_owned(), role: OrganizationRole::Owner, created_at, updated_at: created_at },
                 organization: DatabaseOrganization { id: 1, name: "Example Organization".to_owned(), slug: "example".to_owned(), created_at },
             }))
+        }
+
+        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+            Ok(Vec::new())
+        }
+
+        async fn update_member_role(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64, _role: OrganizationRole) -> Result<MemberManagementOutcome, DatabaseError> {
+            Ok(MemberManagementOutcome::NotFound)
+        }
+
+        async fn remove_member(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64) -> Result<MemberManagementOutcome, DatabaseError> {
+            Ok(MemberManagementOutcome::NotFound)
         }
     }
 
