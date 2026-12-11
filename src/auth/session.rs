@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::storage::cache::{Cache, CacheError};
+use crate::storage::cache::{CacheError, SessionRepository};
 
 /// The amount of time a session remains valid in the session store.
 ///
@@ -22,16 +22,11 @@ const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 1);
 ///     Redis:
 ///         session:abc123
 ///             -> member_id = 42
-///             -> organization_id = 7
 ///
-/// TODO(security): Right now this struct is serialized to plain JSON before
-/// being stored in Redis. If Redis is ever compromised (backup leak, replica
-/// with weaker access controls, misconfigured exposure, etc.) an attacker
-/// gets member_id/organization_id for free. Worth experimenting with
-/// encrypting the serialized bytes at rest (e.g. AES-GCM with a key from the
-/// app's secret store) so a raw `GET session:<id>` from Redis just returns
-/// ciphertext. Session ID itself can stay a plain lookup key -- it's already
-/// high-entropy and unguessable, it's the *payload* that needs protecting.
+/// Redis readers can see session identifiers in both the key and serialized
+/// value. Encrypting only the payload would not prevent replay of a bearer ID.
+/// TODO(AUDIT-014): Treat Redis access and backups as authentication boundaries;
+/// prioritize ACL, network, and backup controls over payload-only encryption.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     /// Random identifier used to find this session in the session store.
@@ -79,18 +74,18 @@ pub enum SessionError {
 /// Manages the lifecycle of authenticated sessions.
 ///
 /// The manager does not know or care that the underlying storage is Redis.
-/// It only depends on the generic `Cache` abstraction.
+/// It only depends on the `SessionRepository` contract.
 ///
 /// This means the session system could later use another cache/storage
 /// implementation without changing the authentication code.
 pub struct SessionManager {
-    cache: Arc<dyn Cache>,
+    sessions: Arc<dyn SessionRepository>,
 }
 
 impl SessionManager {
-    /// Creates a new session manager using the application's cache.
-    pub fn new(cache: Arc<dyn Cache>) -> Self {
-        Self { cache }
+    /// Creates a new session manager using the application's session repository.
+    pub fn new(sessions: Arc<dyn SessionRepository>) -> Self {
+        Self { sessions }
     }
 
     /// Creates a new authenticated session for a member.
@@ -102,12 +97,11 @@ impl SessionManager {
 
         let session = Session { id: session_id, member_id };
 
-        // TODO(security): look into ways if needed encrypt the data in Redis so no attacked can use / desqrilize data and use.
         let value = serde_json::to_vec(&session)?;
 
         let key = Self::cache_key(&session.id);
 
-        self.cache.set(&key, &value, SESSION_TTL).await?;
+        self.sessions.store_session(&key, &value, SESSION_TTL).await?;
 
         Ok(session)
     }
@@ -118,12 +112,10 @@ impl SessionManager {
     pub async fn get(&self, session_id: &str) -> Result<Option<Session>, SessionError> {
         let key = Self::cache_key(session_id);
 
-        let Some(value) = self.cache.get(&key).await? else {
+        let Some(value) = self.sessions.get_session(&key).await? else {
             return Ok(None);
         };
 
-        // TODO(security): decrypt `value` here once at-rest encryption
-        // is added, before handing it to serde_json.
         let session = serde_json::from_slice(&value)?;
 
         Ok(Some(session))
@@ -132,7 +124,7 @@ impl SessionManager {
     /// Deletes a session, effectively logging the member out.
     pub async fn delete(&self, session_id: &str) -> Result<(), SessionError> {
         let key = Self::cache_key(session_id);
-        self.cache.delete(&key).await?;
+        self.sessions.delete_session(&key).await?;
         Ok(())
     }
 
@@ -156,9 +148,9 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    /// A fake, in-memory stand-in for Redis. Implements the same `Cache`
+    /// A fake, in-memory stand-in for Redis. Implements the same session
     /// trait `RedisCache` does, so `SessionManager` can't tell the
-    /// difference -- this is the whole point of depending on `dyn Cache`
+    /// difference -- this is the whole point of depending on the session repository
     /// rather than a concrete Redis type.
     ///
     /// Note: this fake ignores TTL entirely, so it can prove
@@ -171,26 +163,19 @@ mod tests {
     }
 
     #[async_trait]
-    impl Cache for FakeCache {
-        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+    impl SessionRepository for FakeCache {
+        async fn get_session(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
             Ok(self.store.lock().unwrap().get(key).cloned())
         }
 
-        async fn set(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+        async fn store_session(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
             self.store.lock().unwrap().insert(key.to_string(), value.to_vec());
             Ok(())
         }
 
-        async fn delete(&self, key: &str) -> Result<(), CacheError> {
+        async fn delete_session(&self, key: &str) -> Result<(), CacheError> {
             self.store.lock().unwrap().remove(key);
             Ok(())
-        }
-
-        async fn increment_with_expiry(&self, key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError> {
-            let mut store = self.store.lock().unwrap();
-            let count = store.get(key).and_then(|value| std::str::from_utf8(value).ok()).and_then(|value| value.parse::<u64>().ok()).unwrap_or_default() + 1;
-            store.insert(key.to_owned(), count.to_string().into_bytes());
-            Ok((count, ttl))
         }
     }
 

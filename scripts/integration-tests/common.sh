@@ -70,7 +70,7 @@ assert_body_contains() {
   pass "Response body contains: $expected"
 }
 
-signup_account() {
+register_organization() {
   local scenario="$1"
 
   TEST_ID="$(date +%s)-$$-${RANDOM}"
@@ -81,20 +81,20 @@ signup_account() {
   ORGANIZATION_SLUG="${ORGANIZATION_SLUG// /-}"
   COOKIE_JAR="$TEST_TMP_DIR/${TEST_ID}.cookies"
 
-  http_request "${TEST_ID}-signup" \
+  http_request "${TEST_ID}-registration" \
     --request POST \
     --header "Origin: $BASE_URL" \
     --header 'Content-Type: application/json' \
     --cookie-jar "$COOKIE_JAR" \
     --data "{\"name\":\"$ORGANIZATION_NAME\",\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"confirm\":\"$TEST_PASSWORD\"}" \
-    "$BASE_URL/api/organizations/create"
+    "$BASE_URL/api/organizations/registration"
 
-  assert_status 201 "$HTTP_STATUS" "Signup"
+  assert_status 201 "$HTTP_STATUS" "Organization registration"
   assert_header_contains "$RESPONSE_HEADERS" 'content-type: application/json'
   assert_body_contains "$RESPONSE_BODY" '"redirectTo":"/dashboard"'
   assert_header_contains "$RESPONSE_HEADERS" 'set-cookie: session='
-  [[ -s "$COOKIE_JAR" ]] || fail "Signup did not store a session cookie."
-  pass "Signup stored a session cookie"
+  [[ -s "$COOKIE_JAR" ]] || fail "Registration did not store a session cookie."
+  pass "Registration stored a session cookie"
 }
 
 assert_dashboard_for_cookie_jar() {

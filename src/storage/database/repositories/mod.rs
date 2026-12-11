@@ -1,4 +1,8 @@
-// database/errors.rs
+pub mod graph;
+pub mod member;
+pub mod organization;
+pub mod profile;
+pub mod registration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DatabaseError {
@@ -21,20 +25,12 @@ pub enum DatabaseError {
     Other(String),
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum CreateOrganizationError {
-    #[error("organization slug already exists")]
-    OrganizationSlugAlreadyExists,
-
-    #[error("member already exists")]
-    MemberAlreadyExists,
-
-    #[error("database error")]
-    Database(#[from] DatabaseError),
-}
-
-impl From<sqlx::Error> for CreateOrganizationError {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Database(DatabaseError::Sqlx(error))
+impl DatabaseError {
+    pub fn is_unique_violation(error: &sqlx::Error) -> bool {
+        matches!(
+            error,
+            sqlx::Error::Database(database_error)
+                if database_error.code().as_deref() == Some("23505")
+        )
     }
 }

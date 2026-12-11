@@ -148,8 +148,8 @@ pub fn is_valid_email(email: &str) -> bool {
 /// This validates the password's format and length only. It does not
 /// hash, verify, or otherwise determine whether the password is correct.
 pub fn is_valid_password(password: &str) -> bool {
-    // NOTE: i guess 8 is reasonable could be changed
-    // TODO impose more strict reqs for example digits not just length for stronger passwords( maby)
+    // TODO(AUDIT-023): Review the minimum length and breached-password policy with product;
+    // composition rules alone are not a substitute for these controls.
     const MIN_PASSWORD_LENGTH: usize = 8;
     const MAX_PASSWORD_LENGTH: usize = 128;
 

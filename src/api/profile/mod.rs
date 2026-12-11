@@ -1,7 +1,7 @@
 use crate::Context;
 use crate::api::error::{ApiErrorCode, api_error};
 use crate::auth::middleware::session_required;
-use crate::storage::database::{DatabaseProfile, ProfileRepository};
+use crate::storage::database::{Profile, ProfileRepository};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Router, extract::DefaultBodyLimit, routing::post};
@@ -18,7 +18,7 @@ pub fn router(context: Context) -> Router<Context> {
     )
 }
 
-pub(super) async fn get_profile(profiles: &dyn ProfileRepository, organization_id: i64) -> Result<DatabaseProfile, Response> {
+pub(super) async fn get_profile(profiles: &dyn ProfileRepository, organization_id: i64) -> Result<Profile, Response> {
     match profiles.find_profile_by_organization_id(organization_id).await {
         Ok(Some(profile)) => Ok(profile),
 

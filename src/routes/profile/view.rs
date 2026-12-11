@@ -6,7 +6,7 @@ use askama::Template;
 use askama_web::__askama_web_impl::axum_core_0_5::Response;
 use askama_web::WebTemplate;
 use axum::extract::{Path, State};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Redirect};
 use std::sync::Arc;
 
 #[derive(Template, WebTemplate)]
@@ -19,9 +19,17 @@ pub struct ProfileViewTemplate {
 }
 
 pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Path(slug): Path<String>) -> Response {
-    let Some(profile) = profile_service.load_by_slug(&slug).await else {
-        return not_found::get_page();
+    let profile = match profile_service.load_by_slug(&slug).await {
+        Ok(Some(profile)) => profile,
+        Ok(None) => return not_found::get_page(),
+        Err(error) => {
+            tracing::error!(?error, slug, "failed to load public profile");
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
     };
+    if profile.organization.slug != slug {
+        return Redirect::permanent(&format!("/{}", profile.organization.slug)).into_response();
+    }
 
     let graph_json = match serde_json::to_string(&profile.graph) {
         Ok(json) => json.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026"),

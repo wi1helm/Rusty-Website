@@ -3,14 +3,12 @@ use std::io::Cursor;
 use axum::http::StatusCode;
 use image::{DynamicImage, ImageFormat};
 
-use crate::storage::database::ProfileImageType;
+use crate::storage::database::ImageType;
 
 use super::validator::ValidatedImage;
 
 #[derive(Debug)]
 pub enum ImageNormalizationError {
-    Decode,
-    Resize,
     Encode,
 }
 
@@ -32,7 +30,7 @@ impl ImageNormalizationError {
 ///
 /// The bytes in `data` are safe to upload directly to object storage.
 pub struct NormalizedImage {
-    pub image_type: ProfileImageType,
+    pub image_type: ImageType,
     pub data: Vec<u8>,
     pub content_type: &'static str,
     pub width: u32,
@@ -55,7 +53,7 @@ impl ImageNormalizer {
         Ok(NormalizedImage { image_type, data, content_type: "image/webp", width, height })
     }
 
-    fn normalize_dimensions(image_type: ProfileImageType, image: DynamicImage) -> DynamicImage {
+    fn normalize_dimensions(image_type: ImageType, image: DynamicImage) -> DynamicImage {
         let rules = image_type.rules();
 
         if image.width() <= rules.output_max_width && image.height() <= rules.output_max_height {

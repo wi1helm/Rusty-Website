@@ -10,7 +10,7 @@ use sha2::Sha256;
 
 use crate::{
     config::{RateLimitConfig, TrustedProxyNetwork},
-    storage::cache::Cache,
+    storage::cache::RateLimitRepository,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -22,7 +22,7 @@ type HmacSha256 = Hmac<Sha256>;
 /// fixed expiry from their first request. Cache failures are returned to callers, which fail
 /// closed with HTTP 503; exceeded limits are returned as HTTP 429 with `Retry-After`.
 pub struct RateLimiter {
-    cache: Arc<dyn Cache>,
+    counters: Arc<dyn RateLimitRepository>,
     config: RateLimitConfig,
     hmac_key: Vec<u8>,
     trusted_proxies: Vec<TrustedProxyNetwork>,
@@ -36,10 +36,12 @@ pub struct RateLimiter {
 pub enum EndpointIpPolicy {
     /// Bounds all login requests from one resolved client IP before body parsing.
     Login,
-    /// Bounds organization-creation requests from one resolved client IP.
-    Signup,
+    /// Bounds shared registration, join, and invitation-creation requests from one resolved IP.
+    AccountOnboarding,
     /// Bounds expensive anonymous profile and image reads from one client IP.
     PublicResourceRead,
+    /// Bounds anonymous page reads from one client IP.
+    PublicPageRead,
 }
 
 /// A Redis counter policy that identifies which requests share a budget.
@@ -49,14 +51,16 @@ pub enum RateLimitPolicy {
     LoginIp,
     /// Login requests for one exact email address from one client IP.
     LoginIpAccount,
-    /// Signup requests from a client IP within the shorter signup window.
-    SignupIp,
-    /// Signup requests for one exact email address.
-    SignupEmail,
-    /// Signup requests from a client IP within the 24-hour expiry window.
-    SignupDailyIp,
+    /// Account-onboarding requests from a client IP within the shorter window.
+    AccountOnboardingIp,
+    /// Account-onboarding requests for one exact email address.
+    AccountOnboardingEmail,
+    /// Account-onboarding requests from a client IP within the 24-hour expiry window.
+    AccountOnboardingDailyIp,
     /// Expensive anonymous profile and image reads from a client IP.
     PublicResourceReadIp,
+    /// Anonymous page reads from a client IP.
+    PublicPageReadIp,
 }
 
 impl RateLimitPolicy {
@@ -64,10 +68,11 @@ impl RateLimitPolicy {
         match self {
             Self::LoginIp => "login:ip",
             Self::LoginIpAccount => "login:ip-account",
-            Self::SignupIp => "signup:ip-hour",
-            Self::SignupEmail => "signup:email-hour",
-            Self::SignupDailyIp => "signup:ip-day",
+            Self::AccountOnboardingIp => "account-onboarding:ip-hour",
+            Self::AccountOnboardingEmail => "account-onboarding:email-hour",
+            Self::AccountOnboardingDailyIp => "account-onboarding:ip-day",
             Self::PublicResourceReadIp => "public:resource-read:ip",
+            Self::PublicPageReadIp => "public:page-read:ip",
         }
     }
 }
@@ -84,9 +89,9 @@ pub enum RateLimitError {
 }
 
 impl RateLimiter {
-    /// Creates a limiter using the shared cache, configured budgets, and proxy trust policy.
-    pub fn new(cache: Arc<dyn Cache>, config: RateLimitConfig, hmac_key: String, trusted_proxies: Vec<TrustedProxyNetwork>) -> Self {
-        Self { cache, config, hmac_key: hmac_key.into_bytes(), trusted_proxies }
+    /// Creates a limiter using the counter repository, configured budgets, and proxy trust policy.
+    pub fn new(counters: Arc<dyn RateLimitRepository>, config: RateLimitConfig, hmac_key: String, trusted_proxies: Vec<TrustedProxyNetwork>) -> Self {
+        Self { counters, config, hmac_key: hmac_key.into_bytes(), trusted_proxies }
     }
 
     /// Resolves the client IP, trusting forwarded addresses only from configured proxy peers.
@@ -124,8 +129,9 @@ impl RateLimiter {
     pub async fn check_endpoint_ip_request(&self, policy: EndpointIpPolicy, ip: IpAddr) -> Result<(), RateLimitError> {
         match policy {
             EndpointIpPolicy::Login => self.check_login_ip_request(ip).await,
-            EndpointIpPolicy::Signup => self.check_signup_ip_request(ip).await,
+            EndpointIpPolicy::AccountOnboarding => self.check_account_onboarding_ip_request(ip).await,
             EndpointIpPolicy::PublicResourceRead => self.check_public_resource_read_request(ip).await,
+            EndpointIpPolicy::PublicPageRead => self.check_public_page_read_request(ip).await,
         }
     }
 
@@ -134,20 +140,22 @@ impl RateLimiter {
         self.increment(RateLimitPolicy::LoginIp, &ip.to_string(), self.config.login_ip_limit, self.config.login_ip_window).await
     }
 
-    /// Counts login requests for an exact email from this IP; it never blocks the email globally.
+    /// Counts login requests for an email from this IP; it never blocks the email globally.
     pub async fn check_login_ip_account_request(&self, ip: IpAddr, email: &str) -> Result<(), RateLimitError> {
+        let email = email.to_lowercase();
         self.increment(RateLimitPolicy::LoginIpAccount, &format!("{ip}\0{email}"), self.config.login_ip_account_limit, self.config.login_ip_account_window).await
     }
 
-    /// Counts the hourly and 24-hour signup request budgets for the resolved source IP.
-    pub async fn check_signup_ip_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
-        self.increment(RateLimitPolicy::SignupIp, &ip.to_string(), self.config.signup_ip_limit, self.config.signup_ip_window).await?;
-        self.increment(RateLimitPolicy::SignupDailyIp, &ip.to_string(), self.config.signup_daily_ip_limit, self.config.signup_daily_ip_window).await
+    /// Counts the hourly and 24-hour account-onboarding budgets for the resolved source IP.
+    pub async fn check_account_onboarding_ip_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::AccountOnboardingIp, &ip.to_string(), self.config.account_onboarding_ip_limit, self.config.account_onboarding_ip_window).await?;
+        self.increment(RateLimitPolicy::AccountOnboardingDailyIp, &ip.to_string(), self.config.account_onboarding_daily_ip_limit, self.config.account_onboarding_daily_ip_window).await
     }
 
-    /// Counts signup requests for the exact submitted email before password hashing or writes.
-    pub async fn check_signup_email_request(&self, email: &str) -> Result<(), RateLimitError> {
-        self.increment(RateLimitPolicy::SignupEmail, email, self.config.signup_email_limit, self.config.signup_email_window).await?;
+    /// Counts onboarding requests for the submitted email before password hashing or writes.
+    pub async fn check_account_onboarding_email_request(&self, email: &str) -> Result<(), RateLimitError> {
+        let email = email.to_lowercase();
+        self.increment(RateLimitPolicy::AccountOnboardingEmail, &email, self.config.account_onboarding_email_limit, self.config.account_onboarding_email_window).await?;
         Ok(())
     }
 
@@ -156,13 +164,18 @@ impl RateLimiter {
         self.increment(RateLimitPolicy::PublicResourceReadIp, &ip.to_string(), self.config.public_read_ip_limit, self.config.public_read_ip_window).await
     }
 
+    /// Counts anonymous page reads from one client IP.
+    pub async fn check_public_page_read_request(&self, ip: IpAddr) -> Result<(), RateLimitError> {
+        self.increment(RateLimitPolicy::PublicPageReadIp, &ip.to_string(), self.config.public_page_read_ip_limit, self.config.public_page_read_ip_window).await
+    }
+
     async fn increment(&self, policy: RateLimitPolicy, identifier: &str, limit: u64, window: Duration) -> Result<(), RateLimitError> {
         let key = self.key(policy, identifier);
         self.increment_key(&key, limit, window, policy).await.map(|_| ())
     }
 
     async fn increment_key(&self, key: &str, limit: u64, window: Duration, policy: RateLimitPolicy) -> Result<(u64, Duration), RateLimitError> {
-        let (count, retry_after) = self.cache.increment_with_expiry(key, window).await.map_err(|error| {
+        let (count, retry_after) = self.counters.increment_with_expiry(key, window).await.map_err(|error| {
             tracing::error!(?error, policy = policy.key_name(), "Redis rate-limiter operation failed");
             RateLimitError::Unavailable
         })?;
@@ -197,7 +210,7 @@ mod tests {
         time::Instant,
     };
 
-    use crate::storage::cache::CacheError;
+    use crate::storage::cache::{CacheError, RateLimitRepository};
     use async_trait::async_trait;
 
     use super::*;
@@ -209,22 +222,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl Cache for MemoryCache {
-        async fn get(&self, _key: &str) -> Result<Option<Vec<u8>>, CacheError> {
-            self.check_failure()?;
-            Ok(None)
-        }
-
-        async fn set(&self, _key: &str, _value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
-            self.check_failure()
-        }
-
-        async fn delete(&self, key: &str) -> Result<(), CacheError> {
-            self.check_failure()?;
-            self.values.lock().unwrap().remove(key);
-            Ok(())
-        }
-
+    impl RateLimitRepository for MemoryCache {
         async fn increment_with_expiry(&self, key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError> {
             self.check_failure()?;
             let mut values = self.values.lock().unwrap();
@@ -244,7 +242,7 @@ mod tests {
         }
     }
 
-    fn limiter(cache: Arc<dyn Cache>) -> Arc<RateLimiter> {
+    fn limiter(cache: Arc<dyn RateLimitRepository>) -> Arc<RateLimiter> {
         Arc::new(RateLimiter::new(
             cache,
             RateLimitConfig {
@@ -252,14 +250,16 @@ mod tests {
                 login_ip_window: Duration::from_secs(60),
                 login_ip_account_limit: 5,
                 login_ip_account_window: Duration::from_secs(300),
-                signup_ip_limit: 5,
-                signup_ip_window: Duration::from_secs(3600),
-                signup_email_limit: 3,
-                signup_email_window: Duration::from_secs(3600),
-                signup_daily_ip_limit: 20,
-                signup_daily_ip_window: Duration::from_secs(86400),
+                account_onboarding_ip_limit: 5,
+                account_onboarding_ip_window: Duration::from_secs(3600),
+                account_onboarding_email_limit: 3,
+                account_onboarding_email_window: Duration::from_secs(3600),
+                account_onboarding_daily_ip_limit: 20,
+                account_onboarding_daily_ip_window: Duration::from_secs(86400),
                 public_read_ip_limit: 120,
                 public_read_ip_window: Duration::from_secs(60),
+                public_page_read_ip_limit: 120,
+                public_page_read_ip_window: Duration::from_secs(3600),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
@@ -272,23 +272,33 @@ mod tests {
         let limiter = limiter(cache);
 
         for _ in 0..5 {
-            limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
+            limiter.check_account_onboarding_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
         }
-        let error = limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap_err();
+        let error = limiter.check_account_onboarding_ip_request("192.0.2.1".parse().unwrap()).await.unwrap_err();
 
-        assert!(matches!(error, RateLimitError::Exceeded { policy: RateLimitPolicy::SignupIp, .. }));
+        assert!(matches!(error, RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingIp, .. }));
     }
 
     #[tokio::test]
-    async fn signup_email_limit_is_shared_across_ips_and_accounts_are_independent() {
+    async fn account_onboarding_email_limit_is_shared_across_ips_and_emails_are_independent() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
 
-        for ip in ["192.0.2.1", "192.0.2.2", "192.0.2.3"] {
-            limiter.check_signup_ip_request(ip.parse().unwrap()).await.unwrap();
-            limiter.check_signup_email_request("one@example.com").await.unwrap();
+        for (ip, email) in [("192.0.2.1", "one@example.com"), ("192.0.2.2", "One@Example.com"), ("192.0.2.3", "ONE@example.com")] {
+            limiter.check_account_onboarding_ip_request(ip.parse().unwrap()).await.unwrap();
+            limiter.check_account_onboarding_email_request(email).await.unwrap();
         }
-        assert!(matches!(limiter.check_signup_email_request("one@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::SignupEmail, .. })));
-        limiter.check_signup_email_request("two@example.com").await.unwrap();
+        assert!(matches!(limiter.check_account_onboarding_email_request("one@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingEmail, .. })));
+        limiter.check_account_onboarding_email_request("two@example.com").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn onboarding_email_budget_is_shared_across_unicode_case_variants() {
+        let config = RateLimitConfig { account_onboarding_email_limit: 1, ..RateLimitConfig::default() };
+        let limiter = RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new());
+
+        limiter.check_account_onboarding_email_request("Ä@example.com").await.unwrap();
+
+        assert!(matches!(limiter.check_account_onboarding_email_request("ä@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingEmail, .. })));
     }
 
     #[tokio::test]
@@ -297,8 +307,8 @@ mod tests {
         let first_ip = "192.0.2.1".parse().unwrap();
         let second_ip = "192.0.2.2".parse().unwrap();
 
-        for _ in 0..5 {
-            limiter.check_login_ip_account_request(first_ip, "same@example.com").await.unwrap();
+        for email in ["same@example.com", "Same@Example.com", "SAME@example.com", "sAmE@example.com", "same@EXAMPLE.COM"] {
+            limiter.check_login_ip_account_request(first_ip, email).await.unwrap();
         }
         assert!(matches!(limiter.check_login_ip_account_request(first_ip, "same@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::LoginIpAccount, .. })));
         limiter.check_login_ip_account_request(second_ip, "same@example.com").await.unwrap();
@@ -333,14 +343,16 @@ mod tests {
                 login_ip_window: Duration::from_millis(20),
                 login_ip_account_limit: 1,
                 login_ip_account_window: Duration::from_millis(20),
-                signup_ip_limit: 1,
-                signup_ip_window: Duration::from_secs(1),
-                signup_email_limit: 1,
-                signup_email_window: Duration::from_secs(1),
-                signup_daily_ip_limit: 1,
-                signup_daily_ip_window: Duration::from_secs(1),
+                account_onboarding_ip_limit: 1,
+                account_onboarding_ip_window: Duration::from_secs(1),
+                account_onboarding_email_limit: 1,
+                account_onboarding_email_window: Duration::from_secs(1),
+                account_onboarding_daily_ip_limit: 1,
+                account_onboarding_daily_ip_window: Duration::from_secs(1),
                 public_read_ip_limit: 1,
                 public_read_ip_window: Duration::from_secs(1),
+                public_page_read_ip_limit: 1,
+                public_page_read_ip_window: Duration::from_secs(1),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             Vec::new(),
@@ -357,7 +369,7 @@ mod tests {
         cache.fail.store(true, Ordering::Relaxed);
         let limiter = limiter(cache);
 
-        assert!(matches!(limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await, Err(RateLimitError::Unavailable)));
+        assert!(matches!(limiter.check_account_onboarding_ip_request("192.0.2.1".parse().unwrap()).await, Err(RateLimitError::Unavailable)));
     }
 
     #[tokio::test]
@@ -372,24 +384,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn login_and_signup_use_independent_counter_namespaces() {
+    async fn public_page_reads_use_a_separate_budget_from_onboarding_requests() {
+        let config = RateLimitConfig { public_page_read_ip_limit: 2, account_onboarding_ip_limit: 5, ..RateLimitConfig::default() };
+        let limiter = RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new());
+        let ip = "192.0.2.9".parse().unwrap();
+
+        for _ in 0..2 {
+            limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicPageRead, ip).await.unwrap();
+        }
+        assert!(matches!(limiter.check_endpoint_ip_request(EndpointIpPolicy::PublicPageRead, ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::PublicPageReadIp, .. })));
+
+        for _ in 0..5 {
+            limiter.check_endpoint_ip_request(EndpointIpPolicy::AccountOnboarding, ip).await.unwrap();
+        }
+        assert!(matches!(limiter.check_endpoint_ip_request(EndpointIpPolicy::AccountOnboarding, ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingIp, .. })));
+    }
+
+    #[tokio::test]
+    async fn login_and_account_onboarding_use_independent_counter_namespaces() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
 
         for _ in 0..4 {
             limiter.check_login_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
         }
-        limiter.check_signup_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
+        limiter.check_account_onboarding_ip_request("192.0.2.1".parse().unwrap()).await.unwrap();
     }
 
     #[tokio::test]
-    async fn signup_daily_ip_budget_is_independent_of_the_hourly_budget() {
-        let config = RateLimitConfig { signup_ip_limit: 100, signup_email_limit: 100, signup_daily_ip_limit: 2, ..RateLimitConfig::default() };
+    async fn account_onboarding_daily_ip_budget_is_independent_of_the_hourly_budget() {
+        let config = RateLimitConfig { account_onboarding_ip_limit: 100, account_onboarding_email_limit: 100, account_onboarding_daily_ip_limit: 2, ..RateLimitConfig::default() };
         let limiter = Arc::new(RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new()));
         let ip = "192.0.2.8".parse().unwrap();
 
-        limiter.check_signup_ip_request(ip).await.unwrap();
-        limiter.check_signup_ip_request(ip).await.unwrap();
-        assert!(matches!(limiter.check_signup_ip_request(ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::SignupDailyIp, .. })));
+        limiter.check_account_onboarding_ip_request(ip).await.unwrap();
+        limiter.check_account_onboarding_ip_request(ip).await.unwrap();
+        assert!(matches!(limiter.check_account_onboarding_ip_request(ip).await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingDailyIp, .. })));
     }
 
     #[tokio::test]
@@ -419,6 +448,17 @@ mod tests {
     }
 
     #[test]
+    fn account_onboarding_counters_use_the_current_namespace() {
+        let limiter = limiter(Arc::new(MemoryCache::default()));
+        let policies = [(RateLimitPolicy::AccountOnboardingIp, "account-onboarding:ip-hour"), (RateLimitPolicy::AccountOnboardingEmail, "account-onboarding:email-hour"), (RateLimitPolicy::AccountOnboardingDailyIp, "account-onboarding:ip-day")];
+
+        for (policy, name) in policies {
+            let key = limiter.key(policy, "192.0.2.1");
+            assert!(key.starts_with(&format!("rate-limit:v1:{name}:")));
+        }
+    }
+
+    #[test]
     fn forwarded_ips_are_used_only_for_trusted_proxy_peers() {
         let limiter = RateLimiter::new(
             Arc::new(MemoryCache::default()),
@@ -427,14 +467,16 @@ mod tests {
                 login_ip_window: Duration::from_secs(1),
                 login_ip_account_limit: 1,
                 login_ip_account_window: Duration::from_secs(1),
-                signup_ip_limit: 1,
-                signup_ip_window: Duration::from_secs(1),
-                signup_email_limit: 1,
-                signup_email_window: Duration::from_secs(1),
-                signup_daily_ip_limit: 1,
-                signup_daily_ip_window: Duration::from_secs(1),
+                account_onboarding_ip_limit: 1,
+                account_onboarding_ip_window: Duration::from_secs(1),
+                account_onboarding_email_limit: 1,
+                account_onboarding_email_window: Duration::from_secs(1),
+                account_onboarding_daily_ip_limit: 1,
+                account_onboarding_daily_ip_window: Duration::from_secs(1),
                 public_read_ip_limit: 1,
                 public_read_ip_window: Duration::from_secs(1),
+                public_page_read_ip_limit: 1,
+                public_page_read_ip_window: Duration::from_secs(1),
             },
             "a test hmac secret with enough entropy bytes".to_owned(),
             vec!["10.0.0.0/8".parse().unwrap()],

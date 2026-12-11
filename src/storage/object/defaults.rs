@@ -3,9 +3,9 @@ use std::io::Cursor;
 use image::ImageReader;
 
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
-use crate::storage::database::{NewProfileImage, ProfileImageType};
+use crate::storage::database::{ImageType, NewImage};
 
-fn create_default_profile_image(organization_id: i64, image_type: ProfileImageType, storage_key: &str, data: &[u8]) -> Result<NewProfileImage, String> {
+fn create_default_profile_image(organization_id: i64, image_type: ImageType, storage_key: &str, data: &[u8]) -> Result<NewImage, String> {
     let reader = ImageReader::new(Cursor::new(data)).with_guessed_format().map_err(|error| error.to_string())?;
 
     let (width, height) = reader.into_dimensions().map_err(|error| error.to_string())?;
@@ -20,13 +20,13 @@ fn create_default_profile_image(organization_id: i64, image_type: ProfileImageTy
 
     let file_size = i64::try_from(data.len()).map_err(|error| error.to_string())?;
 
-    Ok(NewProfileImage { organization_id, image_type, storage_key: storage_key.to_string(), content_type: "image/webp".to_string(), width, height, file_size })
+    Ok(NewImage { organization_id, image_type, storage_key: storage_key.to_string(), content_type: "image/webp".to_string(), width, height, file_size })
 }
 
-pub fn default_logo(organization_id: i64) -> Result<NewProfileImage, String> {
-    create_default_profile_image(organization_id, ProfileImageType::Logo, DEFAULT_LOGO_KEY, include_bytes!("../../../static/defaults/default_logo.webp"))
+pub fn default_logo(organization_id: i64) -> Result<NewImage, String> {
+    create_default_profile_image(organization_id, ImageType::Logo, DEFAULT_LOGO_KEY, include_bytes!("../../../static/defaults/default_logo.webp"))
 }
 
-pub fn default_banner(organization_id: i64) -> Result<NewProfileImage, String> {
-    create_default_profile_image(organization_id, ProfileImageType::Banner, DEFAULT_BANNER_KEY, include_bytes!("../../../static/defaults/default_banner.webp"))
+pub fn default_banner(organization_id: i64) -> Result<NewImage, String> {
+    create_default_profile_image(organization_id, ImageType::Banner, DEFAULT_BANNER_KEY, include_bytes!("../../../static/defaults/default_banner.webp"))
 }

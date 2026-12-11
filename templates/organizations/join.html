@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Join organization - {{ app_name }}{% endblock %}
+
+{% block styles %}
+{{ super() }}
+<link rel="stylesheet" href="/assets/css/join.css">
+{% endblock %}
+
+{% block content %}
+<main class="join-page">
+    <div class="join-card">
+        <h1>Join an organization</h1>
+        <p>Enter the email address that received the invitation and the code provided by the inviter.</p>
+        {% if !error.is_empty() %}<p class="error-banner" role="alert">{{ error }}</p>{% endif %}
+        <form action="/join" method="post">
+            <label>Email address <input type="email" name="email" required maxlength="254" autocomplete="email" value="{{ email }}"></label>
+            <label>Invitation code <input type="text" name="code" required minlength="32" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" value="{{ code }}"></label>
+            <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+            <label>Confirm password <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+            <button class="button primary" type="submit">Accept invitation</button>
+        </form>
+    </div>
+</main>
+{% endblock %}

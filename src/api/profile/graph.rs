@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::api::error::{ApiErrorCode, api_error};
 use crate::auth::CurrentUser;
-use crate::storage::database::{NewPosition, NewPositionConnection, NewPositionStatus, PositionRepository, PositionStatus};
+use crate::storage::database::{GraphRepository, NewPosition, NewPositionConnection, NewPositionStatus, PositionStatus};
 
 const MAX_POSITIONS: usize = 500;
 const MAX_CONNECTIONS: usize = 5_000;
@@ -132,15 +132,18 @@ impl GraphUpdateRequest {
     }
 }
 
-pub async fn update(State(positions): State<Arc<dyn PositionRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<GraphUpdateRequest>) -> impl IntoResponse {
+pub async fn update(State(graph): State<Arc<dyn GraphRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<GraphUpdateRequest>) -> impl IntoResponse {
+    if !user.role.can_edit_profiles() {
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+    }
+
     let (positions_input, connections) = match input.validate() {
         Ok(graph) => graph,
         Err(()) => {
             return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidGraph, "The organization graph contains invalid or unsupported data.");
         }
     };
-    //TODO no content reponse isnt tis a ok one? wierd
-    match positions.replace_graph_by_organization_id(user.organization.id, positions_input, connections).await {
+    match graph.replace_graph_by_organization_id(user.organization.id, positions_input, connections).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "failed to update organization graph");

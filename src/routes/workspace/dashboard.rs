@@ -10,9 +10,10 @@ struct DashboardTemplate {
     app_name: &'static str,
     year: u16,
     organization_name: String,
+    can_edit_profiles: bool,
 }
 
 pub async fn get_page(CurrentUser(user): CurrentUser) -> Response {
     //TODO add and load statistics seperatly and remkae template add them.
-    DashboardTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: user.organization.name }.into_response()
+    DashboardTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: user.organization.name, can_edit_profiles: user.role.can_edit_profiles() }.into_response()
 }

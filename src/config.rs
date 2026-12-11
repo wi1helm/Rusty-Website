@@ -40,12 +40,6 @@ impl AppEnvironment {
     pub fn is_development(&self) -> bool {
         matches!(self, Self::Development)
     }
-    pub fn is_staging(&self) -> bool {
-        matches!(self, Self::Staging)
-    }
-    pub fn is_production(&self) -> bool {
-        matches!(self, Self::Production)
-    }
 }
 
 // ─────────────────────────────────────────────
@@ -106,6 +100,7 @@ impl AppConfig {
 
         // Cache
         let cache_url = required("CACHE_URL", &mut errors);
+        let invitation_ttl_seconds = positive_u32("INVITATION_TTL_SECONDS", 900, &mut errors);
 
         // Object storage
         let s3_endpoint = required("S3_ENDPOINT", &mut errors);
@@ -128,14 +123,16 @@ impl AppConfig {
             login_ip_window: Duration::from_secs(positive_u64("LOGIN_IP_WINDOW_SECONDS", 60, &mut errors)),
             login_ip_account_limit: positive_u64("LOGIN_IP_ACCOUNT_LIMIT", 5, &mut errors),
             login_ip_account_window: Duration::from_secs(positive_u64("LOGIN_IP_ACCOUNT_WINDOW_SECONDS", 300, &mut errors)),
-            signup_ip_limit: positive_u64("SIGNUP_IP_LIMIT", 5, &mut errors),
-            signup_ip_window: Duration::from_secs(positive_u64("SIGNUP_IP_WINDOW_SECONDS", 3600, &mut errors)),
-            signup_email_limit: positive_u64("SIGNUP_EMAIL_LIMIT", 3, &mut errors),
-            signup_email_window: Duration::from_secs(positive_u64("SIGNUP_EMAIL_WINDOW_SECONDS", 3600, &mut errors)),
-            signup_daily_ip_limit: positive_u64("SIGNUP_DAILY_IP_LIMIT", 20, &mut errors),
-            signup_daily_ip_window: Duration::from_secs(positive_u64("SIGNUP_DAILY_IP_WINDOW_SECONDS", 86400, &mut errors)),
+            account_onboarding_ip_limit: positive_u64("ACCOUNT_ONBOARDING_IP_LIMIT", 5, &mut errors),
+            account_onboarding_ip_window: Duration::from_secs(positive_u64("ACCOUNT_ONBOARDING_IP_WINDOW_SECONDS", 3600, &mut errors)),
+            account_onboarding_email_limit: positive_u64("ACCOUNT_ONBOARDING_EMAIL_LIMIT", 3, &mut errors),
+            account_onboarding_email_window: Duration::from_secs(positive_u64("ACCOUNT_ONBOARDING_EMAIL_WINDOW_SECONDS", 3600, &mut errors)),
+            account_onboarding_daily_ip_limit: positive_u64("ACCOUNT_ONBOARDING_DAILY_IP_LIMIT", 20, &mut errors),
+            account_onboarding_daily_ip_window: Duration::from_secs(positive_u64("ACCOUNT_ONBOARDING_DAILY_IP_WINDOW_SECONDS", 86400, &mut errors)),
             public_read_ip_limit: positive_u64("PUBLIC_READ_IP_LIMIT", 120, &mut errors),
             public_read_ip_window: Duration::from_secs(positive_u64("PUBLIC_READ_IP_WINDOW_SECONDS", 60, &mut errors)),
+            public_page_read_ip_limit: positive_u64("PUBLIC_PAGE_READ_IP_LIMIT", 120, &mut errors),
+            public_page_read_ip_window: Duration::from_secs(positive_u64("PUBLIC_PAGE_READ_IP_WINDOW_SECONDS", 3600, &mut errors)),
         };
         let argon2_max_concurrency = positive_usize("ARGON2_MAX_CONCURRENCY", 4, &mut errors);
         let trusted_proxies = match env::var("TRUSTED_PROXY_CIDRS") {
@@ -173,7 +170,7 @@ impl AppConfig {
             environment,
             server: ServerConfig { host: host.unwrap(), port: port.unwrap() },
             database: DatabaseConfig { url: database_url.unwrap() },
-            cache: CacheConfig { url: cache_url.unwrap() },
+            cache: CacheConfig { url: cache_url.unwrap(), invitation_ttl_seconds },
             object_storage: ObjectStorageConfig { endpoint: s3_endpoint.unwrap(), bucket: s3_bucket.unwrap(), access_key: s3_access_key.unwrap(), secret_key: s3_secret_key.unwrap() },
             cookies: CookieConfig::for_environment(environment),
             rate_limits,
@@ -211,6 +208,7 @@ pub struct DatabaseConfig {
 #[derive(Clone)]
 pub struct CacheConfig {
     pub url: String,
+    pub invitation_ttl_seconds: u32,
 }
 
 /// Configurable request budgets consumed by the centralized rate-limiting service.
@@ -224,22 +222,26 @@ pub struct RateLimitConfig {
     pub login_ip_account_limit: u64,
     /// Fixed expiry duration for the login IP+email counter.
     pub login_ip_account_window: Duration,
-    /// Maximum signup requests from one IP during the shorter signup window.
-    pub signup_ip_limit: u64,
-    /// Fixed expiry duration for the shorter signup IP counter.
-    pub signup_ip_window: Duration,
-    /// Maximum signup requests for an exact submitted email.
-    pub signup_email_limit: u64,
-    /// Fixed expiry duration for the signup email counter.
-    pub signup_email_window: Duration,
-    /// Maximum signup requests from one IP during the 24-hour expiry window.
-    pub signup_daily_ip_limit: u64,
-    /// Fixed expiry duration for the longer signup IP counter; this is not a calendar day.
-    pub signup_daily_ip_window: Duration,
+    /// Maximum account-onboarding requests from one IP during the shorter window.
+    pub account_onboarding_ip_limit: u64,
+    /// Fixed expiry duration for the shorter account-onboarding IP counter.
+    pub account_onboarding_ip_window: Duration,
+    /// Maximum account-onboarding requests for an exact submitted email.
+    pub account_onboarding_email_limit: u64,
+    /// Fixed expiry duration for the account-onboarding email counter.
+    pub account_onboarding_email_window: Duration,
+    /// Maximum account-onboarding requests from one IP during the 24-hour expiry window.
+    pub account_onboarding_daily_ip_limit: u64,
+    /// Fixed expiry duration for the longer account-onboarding IP counter; this is not a calendar day.
+    pub account_onboarding_daily_ip_window: Duration,
     /// Maximum anonymous profile and image reads from one IP.
     pub public_read_ip_limit: u64,
     /// Fixed expiry duration for the anonymous resource-read counter.
     pub public_read_ip_window: Duration,
+    /// Maximum anonymous page reads from one IP.
+    pub public_page_read_ip_limit: u64,
+    /// Fixed expiry duration for the anonymous page-read counter.
+    pub public_page_read_ip_window: Duration,
 }
 
 impl Default for RateLimitConfig {
@@ -249,14 +251,16 @@ impl Default for RateLimitConfig {
             login_ip_window: Duration::from_secs(60),
             login_ip_account_limit: 5,
             login_ip_account_window: Duration::from_secs(300),
-            signup_ip_limit: 5,
-            signup_ip_window: Duration::from_secs(3600),
-            signup_email_limit: 3,
-            signup_email_window: Duration::from_secs(3600),
-            signup_daily_ip_limit: 20,
-            signup_daily_ip_window: Duration::from_secs(86400),
+            account_onboarding_ip_limit: 5,
+            account_onboarding_ip_window: Duration::from_secs(3600),
+            account_onboarding_email_limit: 3,
+            account_onboarding_email_window: Duration::from_secs(3600),
+            account_onboarding_daily_ip_limit: 20,
+            account_onboarding_daily_ip_window: Duration::from_secs(86400),
             public_read_ip_limit: 120,
             public_read_ip_window: Duration::from_secs(60),
+            public_page_read_ip_limit: 120,
+            public_page_read_ip_window: Duration::from_secs(3600),
         }
     }
 }
@@ -381,6 +385,23 @@ fn positive_u64(name: &str, default: u64, errors: &mut Vec<String>) -> u64 {
             Ok(value) if value > 0 => value,
             _ => {
                 errors.push(format!("{name}: expected a positive integer"));
+                default
+            }
+        },
+        Err(env::VarError::NotPresent) => default,
+        Err(env::VarError::NotUnicode(_)) => {
+            errors.push(format!("{name}: value is not valid Unicode"));
+            default
+        }
+    }
+}
+
+fn positive_u32(name: &str, default: u32, errors: &mut Vec<String>) -> u32 {
+    match env::var(name) {
+        Ok(value) => match value.parse::<u32>() {
+            Ok(value) if value > 0 => value,
+            _ => {
+                errors.push(format!("{name}: expected a positive integer no greater than {}", u32::MAX));
                 default
             }
         },

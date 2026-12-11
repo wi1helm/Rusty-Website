@@ -43,11 +43,12 @@ pub struct Context {
     pub organization_repository: Arc<dyn storage::database::OrganizationRepository>,
     pub member_repository: Arc<dyn storage::database::MemberRepository>,
     pub profile_repository: Arc<dyn storage::database::ProfileRepository>,
-    pub position_repository: Arc<dyn storage::database::PositionRepository>,
+    pub graph_repository: Arc<dyn storage::database::GraphRepository>,
     pub profile_service: Arc<services::profile::ProfileService>,
-    pub public_object_storage: Arc<dyn storage::object::ObjectStorage>,
+    pub member_service: Arc<services::member::MemberService>,
+    pub registration_service: Arc<services::registration::RegistrationService>,
+    pub profile_image_repository: Arc<dyn storage::object::ProfileImageRepository>,
     pub authenticator: Arc<auth::Authenticator>,
-    pub(crate) password_service: Arc<auth::password::PasswordService>,
     pub rate_limiter: Arc<services::rate_limiter::RateLimiter>,
     pub session_manager: Arc<auth::session::SessionManager>,
     pub cookies: config::CookieConfig,
@@ -68,9 +69,9 @@ impl FromRef<Context> for Arc<dyn storage::database::ProfileRepository> {
         context.profile_repository.clone()
     }
 }
-impl FromRef<Context> for Arc<dyn storage::database::PositionRepository> {
+impl FromRef<Context> for Arc<dyn storage::database::GraphRepository> {
     fn from_ref(context: &Context) -> Self {
-        context.position_repository.clone()
+        context.graph_repository.clone()
     }
 }
 impl FromRef<Context> for Arc<services::profile::ProfileService> {
@@ -78,9 +79,19 @@ impl FromRef<Context> for Arc<services::profile::ProfileService> {
         context.profile_service.clone()
     }
 }
-impl FromRef<Context> for Arc<dyn storage::object::ObjectStorage> {
+impl FromRef<Context> for Arc<services::member::MemberService> {
     fn from_ref(context: &Context) -> Self {
-        context.public_object_storage.clone()
+        context.member_service.clone()
+    }
+}
+impl FromRef<Context> for Arc<services::registration::RegistrationService> {
+    fn from_ref(context: &Context) -> Self {
+        context.registration_service.clone()
+    }
+}
+impl FromRef<Context> for Arc<dyn storage::object::ProfileImageRepository> {
+    fn from_ref(context: &Context) -> Self {
+        context.profile_image_repository.clone()
     }
 }
 impl FromRef<Context> for Arc<auth::Authenticator> {
@@ -91,11 +102,6 @@ impl FromRef<Context> for Arc<auth::Authenticator> {
 impl FromRef<Context> for Arc<auth::session::SessionManager> {
     fn from_ref(context: &Context) -> Self {
         context.session_manager.clone()
-    }
-}
-impl FromRef<Context> for Arc<auth::password::PasswordService> {
-    fn from_ref(context: &Context) -> Self {
-        context.password_service.clone()
     }
 }
 impl FromRef<Context> for Arc<services::rate_limiter::RateLimiter> {

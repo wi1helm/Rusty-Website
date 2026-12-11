@@ -3,7 +3,7 @@ use std::io::Cursor;
 use axum::http::StatusCode;
 use image::{DynamicImage, ImageReader};
 
-use crate::storage::database::ProfileImageType;
+use crate::storage::database::ImageType;
 
 use super::MAX_IMAGE_SIZE;
 
@@ -43,10 +43,8 @@ impl ImageValidationError {
 /// dimensions, pixel count, aspect ratio, and successful decoding.
 /// The original image bytes are retained for subsequent processing.
 pub struct ValidatedImage {
-    pub image_type: ProfileImageType,
+    pub image_type: ImageType,
     pub image: DynamicImage,
-    pub width: u32,
-    pub height: u32,
 }
 /// Validates uploaded profile images against the application's image policy.
 ///
@@ -58,7 +56,7 @@ pub struct ValidatedImage {
 pub struct ImageValidator;
 
 impl ImageValidator {
-    pub fn validate(image_type: ProfileImageType, data: Vec<u8>, content_type: &str) -> Result<ValidatedImage, ImageValidationError> {
+    pub fn validate(image_type: ImageType, data: Vec<u8>, content_type: &str) -> Result<ValidatedImage, ImageValidationError> {
         if data.is_empty() {
             return Err(ImageValidationError::MissingImage);
         }
@@ -78,7 +76,7 @@ impl ImageValidator {
 
         let decoded = image::load_from_memory(&data).map_err(|_| ImageValidationError::InvalidImage)?;
 
-        Ok(ValidatedImage { image_type, image: decoded, width, height })
+        Ok(ValidatedImage { image_type, image: decoded })
     }
 
     fn validate_content_type(content_type: &str) -> Result<&'static str, ImageValidationError> {
@@ -105,7 +103,7 @@ impl ImageValidator {
         Ok(())
     }
 
-    fn validate_dimensions(image_type: &ProfileImageType, width: u32, height: u32) -> Result<(), ImageValidationError> {
+    fn validate_dimensions(image_type: &ImageType, width: u32, height: u32) -> Result<(), ImageValidationError> {
         let rules = image_type.rules();
 
         if width < rules.min_width || height < rules.min_height {
@@ -156,7 +154,7 @@ mod tests {
 
     #[test]
     fn logo_rules_are_expected() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
         assert_eq!(rules.min_width, 200);
         assert_eq!(rules.min_height, 200);
@@ -169,7 +167,7 @@ mod tests {
 
     #[test]
     fn banner_rules_are_expected() {
-        let rules = ProfileImageType::Banner.rules();
+        let rules = ImageType::Banner.rules();
 
         assert_eq!(rules.min_width, 800);
         assert_eq!(rules.min_height, 200);
@@ -186,110 +184,110 @@ mod tests {
 
     #[test]
     fn accepts_valid_logo_dimensions() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, rules.min_width, rules.min_height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, rules.min_width, rules.min_height);
 
         assert!(result.is_ok());
     }
 
     #[test]
     fn accepts_valid_banner_dimensions() {
-        let rules = ProfileImageType::Banner.rules();
+        let rules = ImageType::Banner.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Banner, rules.min_width, rules.min_height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Banner, rules.min_width, rules.min_height);
 
         assert!(result.is_ok());
     }
 
     #[test]
     fn rejects_width_below_minimum() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, rules.min_width - 1, rules.min_height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, rules.min_width - 1, rules.min_height);
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooSmall)));
     }
 
     #[test]
     fn rejects_height_below_minimum() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, rules.min_width, rules.min_height - 1);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, rules.min_width, rules.min_height - 1);
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooSmall)));
     }
 
     #[test]
     fn rejects_width_above_maximum() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, rules.max_width + 1, rules.min_height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, rules.max_width + 1, rules.min_height);
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooLarge)));
     }
 
     #[test]
     fn rejects_height_above_maximum() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, rules.min_width, rules.max_height + 1);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, rules.min_width, rules.max_height + 1);
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooLarge)));
     }
 
     #[test]
     fn rejects_logo_that_is_too_wide() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
         let width = 1400;
         let height = 1000;
 
         assert!(width as f64 / height as f64 > rules.max_aspect_ratio);
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, width, height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, width, height);
 
         assert!(matches!(result, Err(ImageValidationError::InvalidAspectRatio)));
     }
 
     #[test]
     fn rejects_logo_that_is_too_tall() {
-        let rules = ProfileImageType::Logo.rules();
+        let rules = ImageType::Logo.rules();
 
         let width = 1000;
         let height = 1400;
 
         assert!((width as f64 / height as f64) < rules.min_aspect_ratio);
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Logo, width, height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Logo, width, height);
 
         assert!(matches!(result, Err(ImageValidationError::InvalidAspectRatio)));
     }
 
     #[test]
     fn rejects_banner_that_is_too_narrow() {
-        let rules = ProfileImageType::Banner.rules();
+        let rules = ImageType::Banner.rules();
 
         let width = 1000;
         let height = 1000;
 
         assert!((width as f64 / height as f64) < rules.min_aspect_ratio);
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Banner, width, height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Banner, width, height);
 
         assert!(matches!(result, Err(ImageValidationError::InvalidAspectRatio)));
     }
 
     #[test]
     fn rejects_banner_that_is_too_wide() {
-        let rules = ProfileImageType::Banner.rules();
+        let rules = ImageType::Banner.rules();
 
         let width = 5000;
         let height = 500;
 
         assert!(width as f64 / height as f64 > rules.max_aspect_ratio);
 
-        let result = ImageValidator::validate_dimensions(&ProfileImageType::Banner, width, height);
+        let result = ImageValidator::validate_dimensions(&ImageType::Banner, width, height);
 
         assert!(matches!(result, Err(ImageValidationError::InvalidAspectRatio)));
     }
@@ -324,7 +322,7 @@ mod tests {
     fn accepts_png_with_png_content_type() {
         let data = create_image(800, 200, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Banner, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Banner, data, "image/png");
 
         assert!(result.is_ok());
     }
@@ -333,7 +331,7 @@ mod tests {
     fn accepts_jpeg_with_jpeg_content_type() {
         let data = create_image(800, 400, image::ImageFormat::Jpeg);
 
-        let result = ImageValidator::validate(ProfileImageType::Banner, data, "image/jpeg");
+        let result = ImageValidator::validate(ImageType::Banner, data, "image/jpeg");
 
         assert!(result.is_ok());
     }
@@ -342,7 +340,7 @@ mod tests {
     fn accepts_webp_with_webp_content_type() {
         let data = create_image(800, 400, image::ImageFormat::WebP);
 
-        let result = ImageValidator::validate(ProfileImageType::Banner, data, "image/webp");
+        let result = ImageValidator::validate(ImageType::Banner, data, "image/webp");
 
         assert!(result.is_ok());
     }
@@ -351,7 +349,7 @@ mod tests {
     fn rejects_unsupported_content_type() {
         let data = create_image(800, 600, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Banner, data, "image/gif");
+        let result = ImageValidator::validate(ImageType::Banner, data, "image/gif");
 
         assert!(matches!(result, Err(ImageValidationError::InvalidContentType)));
     }
@@ -360,7 +358,7 @@ mod tests {
     fn rejects_mismatched_content_type() {
         let data = create_image(800, 600, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Banner, data, "image/jpeg");
+        let result = ImageValidator::validate(ImageType::Banner, data, "image/jpeg");
 
         assert!(matches!(result, Err(ImageValidationError::InvalidImageFormat)));
     }
@@ -371,7 +369,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_image() {
-        let result = ImageValidator::validate(ProfileImageType::Logo, Vec::new(), "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, Vec::new(), "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::MissingImage)));
     }
@@ -380,7 +378,7 @@ mod tests {
     fn rejects_image_that_is_too_large() {
         let data = vec![0u8; MAX_IMAGE_SIZE + 1];
 
-        let result = ImageValidator::validate(ProfileImageType::Logo, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, data, "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::FileTooLarge)));
     }
@@ -389,7 +387,7 @@ mod tests {
     fn rejects_malformed_image() {
         let data = b"not actually an image".to_vec();
 
-        let result = ImageValidator::validate(ProfileImageType::Logo, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, data, "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::InvalidImageFormat) | Err(ImageValidationError::InvalidImage)));
     }
@@ -398,7 +396,7 @@ mod tests {
     fn rejects_valid_image_with_dimensions_too_small() {
         let data = create_image(199, 200, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Logo, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, data, "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooSmall)));
     }
@@ -407,7 +405,7 @@ mod tests {
     fn rejects_valid_image_with_dimensions_too_large() {
         let data = create_image(5001, 5000, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Logo, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, data, "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::DimensionsTooLarge)));
     }
@@ -416,7 +414,7 @@ mod tests {
     fn rejects_valid_image_with_invalid_aspect_ratio() {
         let data = create_image(5000, 1000, image::ImageFormat::Png);
 
-        let result = ImageValidator::validate(ProfileImageType::Logo, data, "image/png");
+        let result = ImageValidator::validate(ImageType::Logo, data, "image/png");
 
         assert!(matches!(result, Err(ImageValidationError::InvalidAspectRatio)));
     }

@@ -1,4 +1,4 @@
-use super::{ObjectStorage, ObjectStorageError};
+use super::{ObjectStorageError, ProfileImageRepository};
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
 use async_trait::async_trait;
 use aws_sdk_s3::error::ProvideErrorMetadata;
@@ -79,17 +79,9 @@ impl S3ObjectStorage {
         // Make sure the bucket exists.
         storage.ensure_bucket().await?;
 
-        // Profile images are public content, so allow browsers
-        // to download objects from this bucket without authentication.
-        //TODO removes due to images going trough rust application and not direcyly to database. could be bad for bandwith etc. check later on.
-        //storage.ensure_public_access().await?;
-
-        // Make sure the default profile images exist.
-        // TODO: If the default image files (static/defaults/default_logo.webp and
-        // default_banner.webp) are missing or corrupted, this call fails and the
-        // entire app panics at startup via .expect() in main(). Consider handling
-        // this gracefully — e.g., embedding the defaults as binary literals or
-        // logging a warning and continuing if non-critical.
+        // Make sure the default profile images exist. These assets are embedded at
+        // compile time, but their contents should also be checked as valid WebP files.
+        // TODO: Add a build/test check that both embedded defaults decode as WebP.
         storage.ensure_default_objects().await?;
 
         Ok(storage)
@@ -114,32 +106,6 @@ impl S3ObjectStorage {
                 Ok(())
             }
         }
-    }
-
-    /// Configures the bucket so its objects can be downloaded publicly.
-    ///
-    /// This is needed because profile logos and banners are public
-    /// profile content and must be accessible by browsers without
-    /// S3 credentials.
-    async fn ensure_public_access(&self) -> Result<(), ObjectStorageError> {
-        let policy = format!(
-            r#"{{
-                "Version": "2012-10-17",
-                "Statement": [
-                    {{
-                        "Effect": "Allow",
-                        "Principal": "*",
-                        "Action": "s3:GetObject",
-                        "Resource": "arn:aws:s3:::{bucket}/*"
-                    }}
-                ]
-            }}"#,
-            bucket = self.bucket,
-        );
-
-        self.client.put_bucket_policy().bucket(&self.bucket).policy(policy).send().await.map_err(|error| ObjectStorageError::Storage(error.to_string()))?;
-
-        Ok(())
     }
 
     /// Makes sure the application's default images exist.
@@ -170,16 +136,16 @@ impl S3ObjectStorage {
 }
 
 #[async_trait]
-impl ObjectStorage for S3ObjectStorage {
+impl ProfileImageRepository for S3ObjectStorage {
     /// Upload an object to the configured bucket.
-    async fn put(&self, key: &str, data: Vec<u8>, content_type: &str) -> Result<(), ObjectStorageError> {
+    async fn store_profile_image(&self, key: &str, data: Vec<u8>, content_type: &str) -> Result<(), ObjectStorageError> {
         self.client.put_object().bucket(&self.bucket).key(key).content_type(content_type).body(ByteStream::from(data)).send().await.map_err(|error| ObjectStorageError::Storage(error.to_string()))?;
 
         Ok(())
     }
 
     /// Download an object from the configured bucket.
-    async fn get(&self, key: &str) -> Result<Vec<u8>, ObjectStorageError> {
+    async fn get_profile_image(&self, key: &str) -> Result<Vec<u8>, ObjectStorageError> {
         let result = self.client.get_object().bucket(&self.bucket).key(key).send().await.map_err(|error| {
             // Distinguish a missing object from other storage failures.
             if error.as_service_error().and_then(|service_error| service_error.code()) == Some("NoSuchKey") { ObjectStorageError::NotFound } else { ObjectStorageError::Storage(error.to_string()) }
@@ -191,14 +157,14 @@ impl ObjectStorage for S3ObjectStorage {
     }
 
     /// Delete an object from the configured bucket.
-    async fn delete(&self, key: &str) -> Result<(), ObjectStorageError> {
+    async fn delete_profile_image(&self, key: &str) -> Result<(), ObjectStorageError> {
         self.client.delete_object().bucket(&self.bucket).key(key).send().await.map_err(|error| ObjectStorageError::Storage(error.to_string()))?;
 
         Ok(())
     }
 
     /// Generate a same-origin URL served by the application image proxy.
-    fn url(&self, key: &str) -> String {
+    fn profile_image_url(&self, key: &str) -> String {
         format!("/images/{key}")
     }
 }
@@ -212,6 +178,6 @@ mod tests {
         let client_config = aws_sdk_s3::Config::builder().credentials_provider(Credentials::new("access", "secret", None, None, "test")).region(Region::new("eu-north-1")).build();
         let storage = S3ObjectStorage { client: Client::from_conf(client_config), bucket: "rusty-dev".to_owned() };
 
-        assert_eq!(storage.url("defaults/default_logo.webp"), "/images/defaults/default_logo.webp");
+        assert_eq!(storage.profile_image_url("defaults/default_logo.webp"), "/images/defaults/default_logo.webp");
     }
 }

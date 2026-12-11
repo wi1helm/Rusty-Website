@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-signup_account graph-update
+register_organization graph-update
 
 http_request "${TEST_ID}-unauthenticated-graph-update" \
   --request POST \

@@ -9,14 +9,17 @@ use std::sync::Arc;
 use crate::api::profile::get_profile;
 use crate::api::validation::{is_valid_about, is_valid_name, is_valid_url};
 use crate::auth::CurrentUser;
-use crate::storage::database::{DatabaseProfile, NewProfileLink, ProfileRepository, UpdateProfile};
+use crate::storage::database::{NewLink, Profile, ProfileRepository, UpdateProfile};
 
 #[derive(Debug)]
 pub enum UpdateRequestValidationError {
     InvalidDisplayName,
     InvalidAbout,
     InvalidLink,
+    TooManyLinks,
 }
+
+const MAX_PROFILE_LINKS: usize = 10;
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateRequest {
@@ -50,6 +53,9 @@ impl UpdateRequest {
         if !is_valid_about(&self.about) {
             return Err(UpdateRequestValidationError::InvalidAbout);
         }
+        if self.links.len() > MAX_PROFILE_LINKS {
+            return Err(UpdateRequestValidationError::TooManyLinks);
+        }
 
         let mut links = Vec::with_capacity(self.links.len());
 
@@ -65,19 +71,17 @@ impl UpdateRequest {
     }
 }
 
-impl PartialEq<ValidatedUpdateRequest> for DatabaseProfile {
+impl PartialEq<ValidatedUpdateRequest> for Profile {
     fn eq(&self, other: &ValidatedUpdateRequest) -> bool {
-        self.display_name == other.display_name
-            && self.about == other.about
-            && self.links.len() == other.links.len()
-            && self.links.iter().zip(&other.links).all(|(old, new)| {
-                old.label == new.label && old.url == new.url
-                //TODO add position thingy
-            })
+        self.display_name == other.display_name && self.about == other.about && self.links.len() == other.links.len() && self.links.iter().zip(&other.links).all(|(old, new)| old.label == new.label && old.url == new.url)
     }
 }
 
 pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<UpdateRequest>) -> impl IntoResponse {
+    if !user.role.can_edit_profiles() {
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+    }
+
     let validated = match input.validate() {
         Ok(validated) => validated,
         Err(UpdateRequestValidationError::InvalidDisplayName) => {
@@ -89,8 +93,10 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
         Err(UpdateRequestValidationError::InvalidLink) => {
             return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidLink, "Please check the profile links and try again.");
         }
+        Err(UpdateRequestValidationError::TooManyLinks) => {
+            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidLink, "A profile can have no more than 10 links.");
+        }
     };
-    //TODo use the old profile to check if we actually need to update this profile.
     let old_profile = match get_profile(profiles.as_ref(), user.organization.id).await {
         Ok(profile) => profile,
         Err(response) => return response,
@@ -100,21 +106,18 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
         return StatusCode::OK.into_response();
     }
 
-    let new_links = validated.links.into_iter().enumerate().map(|(position, link)| NewProfileLink { label: link.label, url: link.url, position: position as i32 }).collect();
+    let new_links = validated.links.into_iter().enumerate().map(|(position, link)| NewLink { label: link.label, url: link.url, position: position as i32 }).collect();
 
     let new_profile = UpdateProfile { display_name: validated.display_name, about: validated.about };
-    // TODO(AUDIT): [MEDIUM] Make profile fields and links update atomically (AUDIT-005)
-    // Problem: Profile fields commit before links are written in a separate transaction.
-    // Impact: A link-write failure leaves a partially updated public profile while returning an error.
-    // Suggested fix: Move both repository writes into one database transaction.
-    // Reference: POST /api/profile/update; ProfileRepository::update_profile and update_profile_links.
-    if let Err(error) = profiles.update_profile(user.organization.id, user.member_id, new_profile).await {
-        tracing::error!(?error, profile_id = old_profile.id, "failed to update profile");
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
-    }
-    if let Err(error) = profiles.update_profile_links(user.organization.id, new_links).await {
-        tracing::error!(?error, profile_id = old_profile.id, "failed to update profile links");
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+    match profiles.update_profile_with_links(user.organization.id, user.member_id, new_profile, new_links).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(StatusCode::NOT_FOUND, ApiErrorCode::ProfileNotFound, "The organization profile could not be found.");
+        }
+        Err(error) => {
+            tracing::error!(?error, profile_id = old_profile.id, "failed to update profile and links");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+        }
     }
 
     StatusCode::OK.into_response()
@@ -169,5 +172,21 @@ mod tests {
         request.links[0].url = "javascript:alert(1)".to_owned();
 
         assert!(matches!(request.validate(), Err(UpdateRequestValidationError::InvalidLink)));
+    }
+
+    #[test]
+    fn rejects_more_than_the_profile_link_limit() {
+        let mut request = valid_update_request();
+        request.links = (0..=MAX_PROFILE_LINKS).map(|index| ProfileLink { label: format!("Link {index}"), url: format!("https://example.com/{index}") }).collect();
+
+        assert!(matches!(request.validate(), Err(UpdateRequestValidationError::TooManyLinks)));
+    }
+
+    #[test]
+    fn accepts_the_profile_link_limit() {
+        let mut request = valid_update_request();
+        request.links = (0..MAX_PROFILE_LINKS).map(|index| ProfileLink { label: format!("Link {index}"), url: format!("https://example.com/{index}") }).collect();
+
+        assert!(request.validate().is_ok());
     }
 }
