@@ -14,7 +14,7 @@ function hideError() {
 
 
 document.addEventListener("DOMContentLoaded", () => {
-    const form = document.getElementById("creation-form");
+    const form = document.getElementById("registration-form");
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         hideError();

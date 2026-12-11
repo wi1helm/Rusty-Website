@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-signup_account image-upload
+register_organization image-upload
 IMAGE_FILE="$TEST_TMP_DIR/${TEST_ID}.png"
 make_test_png "$IMAGE_FILE" 200 200
 

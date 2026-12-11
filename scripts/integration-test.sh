@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-SCENARIOS=(signup-session login-access profile-update graph-update image-upload)
+SCENARIOS=(registration-session login-access profile-update graph-update image-upload)
 SCENARIO="${1:-all}"
 if [[ "$#" -gt 1 ]]; then
   echo "Usage: $0 [${SCENARIOS[*]}]" >&2

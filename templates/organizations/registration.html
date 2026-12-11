@@ -1,25 +1,25 @@
 {% extends "base.html" %}
 
-{% block title %}Create organization{% endblock %}
+{% block title %}Register organization{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="/assets/css/creation.css">
+<link rel="stylesheet" href="/assets/css/onboarding.css">
 {% endblock %}
 
 {% block content %}
 
-<main class="creation">
-  <div class="creation-card">
+<main class="registration">
+  <div class="registration-card">
 
-    <h1>Create your organization</h1>
+    <h1>Register your organization</h1>
 
     <p class="muted">
-      Set up your organization and create your owner account.
+      Set up your organization and register your owner account.
     </p>
 
     <div id="form-error" class="error-banner" role="alert" hidden></div>
 
-    <form action="/api/organizations/create" method="post" id="creation-form">
+    <form action="/api/organizations/registration" method="post" id="registration-form">
 
       <label for="organization-name">
         Organization name
@@ -70,7 +70,7 @@
       >
 
       <button type="submit" class="button primary">
-        Create organization
+        Register organization
       </button>
 
     </form>
@@ -86,5 +86,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="/assets/js/creation.js"></script>
+<script type="module" src="/assets/js/registration.js"></script>
 {% endblock %}

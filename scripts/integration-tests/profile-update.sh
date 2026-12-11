@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-signup_account profile-update
+register_organization profile-update
 
 PROFILE_DISPLAY_NAME="Updated ${TEST_ID}"
 PROFILE_ABOUT="Integration profile details ${TEST_ID}"

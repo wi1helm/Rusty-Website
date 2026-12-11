@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::storage::cache::{Cache, CacheError};
+use crate::storage::cache::{CacheError, SessionRepository};
 
 /// The amount of time a session remains valid in the session store.
 ///
@@ -79,18 +79,18 @@ pub enum SessionError {
 /// Manages the lifecycle of authenticated sessions.
 ///
 /// The manager does not know or care that the underlying storage is Redis.
-/// It only depends on the generic `Cache` abstraction.
+/// It only depends on the `SessionRepository` contract.
 ///
 /// This means the session system could later use another cache/storage
 /// implementation without changing the authentication code.
 pub struct SessionManager {
-    cache: Arc<dyn Cache>,
+    sessions: Arc<dyn SessionRepository>,
 }
 
 impl SessionManager {
-    /// Creates a new session manager using the application's cache.
-    pub fn new(cache: Arc<dyn Cache>) -> Self {
-        Self { cache }
+    /// Creates a new session manager using the application's session repository.
+    pub fn new(sessions: Arc<dyn SessionRepository>) -> Self {
+        Self { sessions }
     }
 
     /// Creates a new authenticated session for a member.
@@ -107,7 +107,7 @@ impl SessionManager {
 
         let key = Self::cache_key(&session.id);
 
-        self.cache.set(&key, &value, SESSION_TTL).await?;
+        self.sessions.store_session(&key, &value, SESSION_TTL).await?;
 
         Ok(session)
     }
@@ -118,7 +118,7 @@ impl SessionManager {
     pub async fn get(&self, session_id: &str) -> Result<Option<Session>, SessionError> {
         let key = Self::cache_key(session_id);
 
-        let Some(value) = self.cache.get(&key).await? else {
+        let Some(value) = self.sessions.get_session(&key).await? else {
             return Ok(None);
         };
 
@@ -132,7 +132,7 @@ impl SessionManager {
     /// Deletes a session, effectively logging the member out.
     pub async fn delete(&self, session_id: &str) -> Result<(), SessionError> {
         let key = Self::cache_key(session_id);
-        self.cache.delete(&key).await?;
+        self.sessions.delete_session(&key).await?;
         Ok(())
     }
 
@@ -156,9 +156,9 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    /// A fake, in-memory stand-in for Redis. Implements the same `Cache`
+    /// A fake, in-memory stand-in for Redis. Implements the same session
     /// trait `RedisCache` does, so `SessionManager` can't tell the
-    /// difference -- this is the whole point of depending on `dyn Cache`
+    /// difference -- this is the whole point of depending on the session repository
     /// rather than a concrete Redis type.
     ///
     /// Note: this fake ignores TTL entirely, so it can prove
@@ -171,26 +171,19 @@ mod tests {
     }
 
     #[async_trait]
-    impl Cache for FakeCache {
-        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+    impl SessionRepository for FakeCache {
+        async fn get_session(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
             Ok(self.store.lock().unwrap().get(key).cloned())
         }
 
-        async fn set(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+        async fn store_session(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
             self.store.lock().unwrap().insert(key.to_string(), value.to_vec());
             Ok(())
         }
 
-        async fn delete(&self, key: &str) -> Result<(), CacheError> {
+        async fn delete_session(&self, key: &str) -> Result<(), CacheError> {
             self.store.lock().unwrap().remove(key);
             Ok(())
-        }
-
-        async fn increment_with_expiry(&self, key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError> {
-            let mut store = self.store.lock().unwrap();
-            let count = store.get(key).and_then(|value| std::str::from_utf8(value).ok()).and_then(|value| value.parse::<u64>().ok()).unwrap_or_default() + 1;
-            store.insert(key.to_owned(), count.to_string().into_bytes());
-            Ok((count, ttl))
         }
     }
 

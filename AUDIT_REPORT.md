@@ -6,7 +6,7 @@
 
 The application has useful foundational controls: Argon2 password hashing, high-entropy server-side sessions, same-origin checks for state-changing requests, security response headers, Askama HTML escaping, parameterized SQL, organization-scoped repository operations, and image/graph input validation. The reserved-route slug check, non-root runtime user, and RustFS digest pin from earlier work are present in this checkout.
 
-The anonymous login and signup flows now have shared Redis-backed request budgets, and account-wide login lockout has been removed. The main rate-limiting risk still open is distributed signup automation, which can bypass per-IP and per-email budgets; the default Compose Redis service also has no authentication. Broader session revocation, profile-update consistency, and deployment-hardening gaps remain. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
+The anonymous login and organization-registration flows now have shared Redis-backed request budgets, and account-wide login lockout has been removed. The main rate-limiting risk still open is distributed registration automation, which can bypass per-IP and per-email budgets; the default Compose Redis service also has no authentication. Broader session revocation, profile-update consistency, and deployment-hardening gaps remain. No SQL injection, stored XSS, cross-organization data access, or CSRF bypass was established in this source review; that is not proof of their absence at runtime.
 
 ### Current verification snapshot
 
@@ -32,15 +32,15 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 ### 1. Resolved findings
 
 - Login requests are counted by source IP and source-IP+exact-email. The former email-only bucket was removed, so requests from one IP cannot lock the account for other IPs (`AUDIT-001` resolved).
-- Signup IP/hourly, IP/24-hour, and email budgets are applied before password hashing and durable writes. These controls reduce concentrated abuse but are not considered protection from distributed signup automation.
+- Registration IP/hourly, IP/24-hour, and email budgets are applied before password hashing and durable writes. These controls reduce concentrated abuse but are not considered protection from distributed registration automation.
 
 ### 2. Current risks
 
-- Distributed signup automation can use multiple IP and email identities to bypass the current budgets; this is a residual risk, not a resolved finding (`AUDIT-002`).
+- Distributed registration automation can use multiple IP and email identities to bypass the current budgets; this is a residual risk, not a resolved finding (`AUDIT-002`).
 - Redis errors fail closed with HTTP 503; separate policy checks are atomic individually, not as one transaction, so earlier counters stay consumed when later checks reject or fail.
-- Fixed expiry can allow bursts near a boundary. This is the chosen behavior, not a rolling-window implementation; the 24-hour signup budget is not a calendar-day limit.
-- Rate limits are applied to login, signup, and selected expensive anonymous profile/image reads. New anonymous endpoints still require an explicit policy choice and tests.
-- Email identity remains exact and case-sensitive across the `TEXT UNIQUE` column, exact-equality account lookup, signup persistence, and HMAC keys; no normalization mismatch was found.
+- Fixed expiry can allow bursts near a boundary. This is the chosen behavior, not a rolling-window implementation; the 24-hour registration budget is not a calendar-day limit.
+- Rate limits are applied to login, registration, and selected expensive anonymous profile/image reads. New anonymous endpoints still require an explicit policy choice and tests.
+- Email identity remains exact and case-sensitive across the `TEXT UNIQUE` column, exact-equality account lookup, registration persistence, and HMAC keys; no normalization mismatch was found.
 
 ### 3. Deferred improvements
 
@@ -49,7 +49,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 
 ### 4. Pre-production requirements
 
-- Decide whether distributed signup automation requires email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism. Keep this decision visible and do not treat per-IP/per-email limits as sufficient.
+- Decide whether distributed registration automation requires email verification, additional abuse monitoring, registration restrictions, or another anti-automation mechanism. Keep this decision visible and do not treat per-IP/per-email limits as sufficient.
 - Decide before production whether organizations must be verified and what evidence is acceptable for the supported countries and organization types. Email ownership alone does not establish authority to represent an organization; see `docs/registration-and-verification.md` for the proposed registration/join boundaries.
 - Validate Redis access controls and trusted-proxy topology in the deployment; run the current integration/security checks against the release configuration.
 
@@ -103,10 +103,10 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 - **Evidence:** `templates/workspace/base.html` links to `/members` and `/settings`; the workspace router registers only `/dashboard`, while the profile editor is composed in the profile domain.
 - **Recommendation:** Hide the links until those pages exist, or implement the protected handlers.
 
-### P3 — Signup still permits partial email enumeration (`AUDIT-007`, residual)
+### P3 — Registration still permits partial email enumeration (`AUDIT-007`, residual)
 
 - **Severity/status:** Low / mitigated but not eliminated.
-- **Evidence:** Duplicate-member signup returns a generic `signup-failed` message, but still returns a conflict response while a new account returns a created response and session. Without verified email, an observer can distinguish those outcomes.
+- **Evidence:** Duplicate-member registration returns a generic `registration-failed` message, but still returns a conflict response while a new organization registration returns a created response and session. Without verified email, an observer can distinguish those outcomes.
 - **Recommendation:** Accept the tradeoff if appropriate; if account privacy is important, use verified email with more uniform external responses. Generic wording alone does not fully resolve enumeration.
 
 ### P3 — Recovery path is absent (`AUDIT-008`, product-scope dependent)
@@ -135,11 +135,11 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 - **Separate infrastructure bootstrap from runtime adapters.** S3 bucket creation/default seeding belongs in deployment or a one-shot bootstrap task, not ordinary request-serving credentials. Keep runtime repository/storage interfaces focused on application operations.
 - **Treat Redis as an authentication boundary.** Payload encryption alone does not protect against Redis readers while the bearer ID is present in the key and value. Prioritize ACL/network/backup controls; redesign key storage only if read-only cache exposure is in the threat model.
 - **Keep tenant identity server-derived.** Session-required handlers obtain the organization from the authenticated session and repository operations bind organization IDs. Preserve this pattern; do not accept client-supplied organization IDs as authorization context.
-- **Observability multiplies abuse controls.** Record aggregate rate-limit/authentication events without logging passwords, session IDs, or secret-bearing URLs. Alert on signup/login spikes and Redis availability errors.
+- **Observability multiplies abuse controls.** Record aggregate rate-limit/authentication events without logging passwords, session IDs, or secret-bearing URLs. Alert on registration/login spikes and Redis availability errors.
 
 ## Suggested order of work
 
-1. Decide and implement the required distributed signup anti-automation controls before production; authenticate and network-restrict Redis.
+1. Decide and implement the required distributed registration anti-automation controls before production; authenticate and network-restrict Redis.
 2. Consider broader session revocation and make profile updates atomic; add failure and revocation tests.
 3. Validate trusted-proxy assumptions in the actual deployment, cap profile links, and address image replacement cleanup.
 4. Remove dead navigation, decide account-recovery/email-verification scope, separate S3 bootstrap permissions, and pin production image digests.
@@ -154,7 +154,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in th
 
 ## Historical appendix — previous audit snapshot (superseded)
 
-The sections below preserve prior audit evidence and IDs for traceability. Their status counts, environment claims, test counts, and verification statements are historical only; use the current findings and verification snapshot above as authoritative.
+The sections below preserve prior audit evidence and IDs for traceability. Their status counts, environment claims, test counts, and verification statements are historical only; terminology and route references are normalized to the current registration/login/join naming. Use the current findings and verification snapshot above as authoritative.
 
 ## Previous critical issues
 
@@ -172,13 +172,13 @@ None identified.
 
 ## 4. Medium-priority issues
 
-### AUDIT-002 — Distributed signup automation (PRE-PRODUCTION RISK)
+### AUDIT-002 — Distributed registration automation (PRE-PRODUCTION RISK)
 
 - **Severity:** MEDIUM; **Status:** PARTIALLY MITIGATED; PRE-PRODUCTION DECISION REQUIRED
-- **Affected:** `src/api/creation.rs`, `signup`; `POST /api/organizations/create`.
-- **Description:** Shared IP/hourly, IP/24-hour, and email signup budgets run before password hashing and writes, but multiple IPs and email addresses can bypass all three. These limits reduce concentrated automation but do not prevent distributed signup abuse.
+- **Affected:** Organization registration handler; `POST /api/organizations/registration`.
+- **Description:** Shared IP/hourly, IP/24-hour, and email registration budgets run before password hashing and writes, but multiple IPs and email addresses can bypass all three. These limits reduce concentrated automation but do not prevent distributed registration abuse.
 - **Impact:** Automated signups may still consume hashing capacity, database resources, and persistent storage.
-- **Required decision before production:** Decide whether email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism is necessary. Do not mark this residual risk resolved.
+- **Required decision before production:** Decide whether email verification, additional abuse monitoring, registration restrictions, or another anti-automation mechanism is necessary. Do not mark this residual risk resolved.
 
 ### AUDIT-003 — No logout route or session revocation UI
 
@@ -186,18 +186,18 @@ None identified.
 - **Affected:** `src/routes/mod.rs`, `src/routes/protected/mod.rs`, and `templates/protected/base.html`; session lifecycle.
 - **Description:** No logout endpoint is registered and the protected navigation exposes no logout control. Server-side sessions remain usable until their 24-hour TTL expires.
 - **Steps:** Sign in and inspect the protected navigation or registered API routes; there is no logout action that deletes the session and expires the cookie.
-- **Evidence:** API routes contain signup, login, and profile handlers only; `SessionManager` deletion is not invoked by a route. The template navigation has no logout link.
+- **Evidence:** API routes contain organization registration, login, and profile handlers only; `SessionManager` deletion is not invoked by a route. The template navigation has no logout link.
 - **Impact:** Users on shared devices cannot promptly revoke an active authenticated session.
 - **Recommended fix:** Add a same-origin POST logout handler that deletes the Redis session and clears the cookie with matching security attributes.
 
 ### AUDIT-004 — Organization slugs collide with application routes (RESOLVED)
 
 - **Severity:** MEDIUM; **Status:** RESOLVED
-- **Affected:** `src/api/creation.rs`, `create_slug`; `src/routes/mod.rs`, `/{slug}` and static routes.
-- **Original finding:** Slug generation accepted names such as `Login` and `Create`, yielding slugs that collide with static routes.
-- **Original reproduction:** In the isolated integration environment, signup with the organization name `Login` succeeded and persisted slug `login`, while `GET /login` served the login form.
-- **Resolution:** Signup rejects slugs that match registered public/protected routes or top-level API, image, and asset paths before password hashing or persistence. Reservation derives from the same path constants used by route registration.
-- **Verification:** Unit tests cover all registered root route names and a valid non-reserved slug; the signup integration scenario asserts that `Login` redirects with `invalid-slug`.
+- **Affected:** Organization registration slug generation; `src/routes/mod.rs`, `/{slug}` and static routes.
+- **Original finding:** Slug generation accepted names matching static routes, yielding slugs that collide with those routes.
+- **Original reproduction:** In the isolated integration environment, organization registration with the name `Login` succeeded and persisted slug `login`, while `GET /login` served the login form.
+- **Resolution:** Registration rejects slugs that match registered public/protected routes or top-level API, image, and asset paths before password hashing or persistence. Reservation derives from the same path constants used by route registration.
+- **Verification:** Unit tests cover all registered root route names and a valid non-reserved slug; the registration integration scenario asserts that `Login` redirects with `invalid-slug`.
 
 ### AUDIT-005 — Profile fields and links are not updated atomically
 
@@ -221,14 +221,14 @@ None identified.
 - **Impact:** Users encounter dead navigation or a public-profile lookup instead of the expected workspace page.
 - **Recommended fix:** Implement the protected pages or hide/remove these links until the pages exist.
 
-### AUDIT-007 — Signup reveals whether an email is registered (RESOLVED)
+### AUDIT-007 — Registration reveals whether an email is registered (RESOLVED)
 
 - **Severity:** LOW; **Status:** RESOLVED
-- **Affected:** `src/api/creation.rs`, `signup`; `POST /api/organizations/create`.
+- **Affected:** Organization registration handler; `POST /api/organizations/registration`.
 - **Original finding:** Duplicate emails received a distinct `email-taken` redirect and explicit “account already exists” message.
-- **Original reproduction:** A duplicate signup in the isolated test environment returned `/create?error=email-taken`.
-- **Resolution:** Duplicate-email errors now use a generic signup failure and client message rather than explicitly confirming account membership; users who already have access are directed to log in. The successful-signup path still differs, so fully uniform responses would require an email-verification flow, which the application does not currently provide.
-- **Verification:** A unit test checks the generic redirect code; the signup integration scenario asserts the duplicate-email response uses `signup-failed`.
+- **Original reproduction:** A duplicate organization registration in the isolated test environment displayed an email-taken error state.
+- **Resolution:** Duplicate-email errors now use a generic registration failure and client message rather than explicitly confirming account membership; users who already have access are directed to log in. The successful-registration path still differs, so fully uniform responses would require an email-verification flow, which the application does not currently provide.
+- **Verification:** A unit test checks the generic error code; the registration integration scenario asserts the duplicate-email response uses `registration-failed`.
 
 ### AUDIT-008 — No password-recovery flow
 
@@ -236,7 +236,7 @@ None identified.
 - **Affected:** `src/api/mod.rs`, `src/routes/public/mod.rs`, and `templates/public/login.html`.
 - **Description:** No password-reset endpoint/page or recovery link is registered or rendered.
 - **Steps:** Open the login page and inspect the public API/page routes; no recovery flow is available.
-- **Evidence:** Public API routes register organization creation and login only; public page routes register login, create, organization, and profile pages.
+- **Evidence:** Public API routes register organization registration and login only; public page routes register login, registration, organization, and profile pages.
 - **Impact:** If the application is intended for real users, a forgotten owner password can permanently block organization access.
 - **Recommended fix:** If recovery is in scope, add verified, single-use, expiring reset tokens, safe delivery, and rate limits.
 
@@ -246,7 +246,7 @@ None identified.
 - **Affected:** `README.md`, “Known limitations and follow-ups”.
 - **Original finding:** README incorrectly described plaintext password storage and seven SQLx migrations.
 - **Resolution:** README now documents Argon2 password hashing, legacy credential migration concerns, and the current migration count of eight.
-- **Verification:** Compared the README with signup/login password handling and the SQL migration files.
+- **Verification:** Compared the README with registration/login password handling and the SQL migration files.
 
 ### AUDIT-010 — Runtime container runs as root (RESOLVED)
 
@@ -287,16 +287,16 @@ None identified.
 ## 7. Security findings
 
 - `AUDIT-001`: resolved through per-IP and per-IP+email request budgets; there is no email-wide login lockout.
-- `AUDIT-002`: residual distributed signup automation risk; pre-production decision remains required.
+- `AUDIT-002`: residual distributed registration automation risk; pre-production decision remains required.
 - `AUDIT-003`: users cannot promptly revoke sessions from shared devices.
-- `AUDIT-007`: resolved; duplicate signup no longer explicitly confirms whether an email is registered.
+- `AUDIT-007`: resolved; duplicate registration no longer explicitly confirms whether an email is registered.
 - `AUDIT-010`: resolved; the application image now runs as UID/GID `10001:10001`.
 - `AUDIT-012`: the previously vulnerable transitive HTTP/2 client dependency is resolved; see the dependency matrix below.
 - No SQL injection, stored XSS, cross-organization IDOR, or CSRF bypass was confirmed in the reviewed paths. The project uses SQLx bind parameters, Askama escaping, organization-scoped repository queries, and same-origin checks; integration coverage confirmed protected API redirects and input rejection.
 
 ## 8. Performance findings
 
-- `AUDIT-001` and concentrated `AUDIT-002` traffic are rate-limited before password hashing; distributed signup traffic remains a potential resource-pressure risk.
+- `AUDIT-001` and concentrated `AUDIT-002` traffic are rate-limited before password hashing; distributed registration traffic remains a potential resource-pressure risk.
 - `AUDIT-011` can leave unreferenced S3 objects after overlapping image replacements.
 - No N+1 query or missing pagination defect was confirmed in the examined profile/graph data paths. A full production-scale benchmark was not run.
 
@@ -356,7 +356,7 @@ Removing unused AWS SigV4a also exposed that Argon2 salt generation had relied o
 
 ## 11. Previously fixed issues and possible regressions
 
-- Current signup/login code uses password hashing and verification; the README plaintext-password warning is stale rather than a reintroduced vulnerability.
+- Current registration/login code uses password hashing and verification; the README plaintext-password warning is stale rather than a reintroduced vulnerability.
 - Recent graph/image paths passed the supplied integration scenarios for persistence, invalid graph rejection, valid image upload, normalized WebP retrieval, malformed multipart, unsupported content type, and oversized uploads.
 - No additional regression was confirmed from the inspected recent history. Full history archaeology and staging/production comparison were not performed.
 
@@ -370,7 +370,7 @@ Removing unused AWS SigV4a also exposed that Argon2 salt generation had relied o
 ## 13. Recommended testing improvements
 
 - Add CI checks for JavaScript tests, `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo audit` against the committed lockfile.
-- Add browser-driven tests for all navigation links, login/signup/recovery/logout, form validation, keyboard focus, responsive layouts, and accessible names.
+- Add browser-driven tests for all navigation links, registration/login/recovery/logout, form validation, keyboard focus, responsive layouts, and accessible names.
 - Add failure-injection tests proving profile fields and links roll back together, plus concurrent image-upload tests that detect orphan cleanup behavior.
-- Add regression tests for reserved slugs, login/signup throttling, duplicate-email response policy, and session revocation.
+- Add regression tests for reserved slugs, login/registration throttling, duplicate-email response policy, and session revocation.
 - `cargo clippy --locked --all-targets -- -D warnings` fails on 12 existing dead-code and style lints; plain `cargo clippy --locked --all-targets` completes with warnings. Address these independently rather than suppressing them.

@@ -75,11 +75,33 @@
     background: #a4262c;
 }
 
+.management-notice-slot {
+    min-height: 4.5rem;
+}
+
 .management-notice {
+    margin: 0;
     padding: 0.8rem 1rem;
     background: #e8f4ea;
     border: 1px solid #b7dfbc;
     border-radius: 6px;
+    transition: opacity 250ms ease;
+}
+
+.management-notice.is-dismissing {
+    opacity: 0;
+}
+
+@media (max-width: 600px) {
+    .management-notice-slot {
+        min-height: 7rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .management-notice {
+        transition: none;
+    }
 }
 
 .muted-note {
@@ -124,20 +146,7 @@
     color: var(--muted);
 }
 
-.invitation-link-notice {
-    display: grid;
-    gap: 0.4rem;
-    margin-bottom: 1rem;
-    border-left: 4px solid #45a981;
-}
-
-.invitation-link-notice p {
-    margin: 0.25rem 0;
-}
-
-.invitation-link-notice a {
-    overflow-wrap: anywhere;
-}
+/* Member panel */
 
 .member-panel {
     overflow: visible;
@@ -158,7 +167,9 @@
     display: flex;
     align-items: center;
     gap: 0.9rem;
-    min-height: 82px;
+    height: 92px;
+    min-height: 92px;
+    box-sizing: border-box;
     padding: 1rem 1.25rem;
     border-bottom: 1px solid #edf0f5;
 }
@@ -166,6 +177,8 @@
 .member-row:last-of-type {
     border-bottom: 0;
 }
+
+/* Avatars */
 
 .member-avatar {
     display: grid;
@@ -186,6 +199,8 @@
     border-color: #f5e3bd;
     font-size: 1.25rem;
 }
+
+/* Member identity */
 
 .member-identity {
     min-width: 0;
@@ -225,10 +240,7 @@
     background: #e8edff;
 }
 
-.pending-badge {
-    color: #966214;
-    background: #fff2d6;
-}
+/* Role controls */
 
 .member-controls {
     display: flex;
@@ -244,40 +256,103 @@
     margin: 0;
 }
 
+/* Role badges */
+
 .role-badge {
     display: inline-flex;
     align-items: center;
-    padding: 0.35rem 0.7rem;
+    justify-content: center;
+    padding: 0.35rem 0.75rem;
     border: 1px solid transparent;
     border-radius: 999px;
     font-size: 0.77rem;
     font-weight: 750;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.015em;
+    white-space: nowrap;
 }
 
+/* Member — simple gray */
 .role-member {
-    color: #526174;
-    background: #eef2f6;
-    border-color: #e1e7ee;
+    color: #475569;
+    background: #f1f5f9;
+    border-color: #dce4ed;
 }
 
+/* Recruiter — fresh green */
 .role-recruiter {
-    color: #176f85;
-    background: #e2f7fb;
-    border-color: #c7edf3;
+    color: #15803d;
+    background: #dcfce7;
+    border-color: #bbf7d0;
 }
 
+/* Admin — red */
 .role-admin {
-    color: #6543a5;
-    background: #f0e9ff;
-    border-color: #e2d5ff;
+    color: #b91c1c;
+    background: #fee2e2;
+    border-color: #fecaca;
 }
 
+/* Owner — royal purple */
 .role-owner {
-    color: #94620c;
-    background: #fff3d4;
-    border-color: #f4e3b2;
+    color: #6d28d9;
+    background: #ede9fe;
+    border-color: #ddd6fe;
 }
+
+/* Pending — light blue */
+.role-pending {
+    color: #0369a1;
+    background: #e0f2fe;
+    border-color: #bae6fd;
+}
+
+/* Invitation code */
+
+.invitation-code-control {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.45rem;
+    min-width: 0;
+    flex: 0 1 auto;
+}
+
+.invitation-code-value {
+    min-width: 0;
+    padding: 0.35rem 0.55rem;
+    color: #536176;
+    background: #f7f8fb;
+    border: 1px solid #e8ebf1;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.management-page button.invitation-code-button {
+    padding: 0.35rem 0.55rem;
+    color: #475baf;
+    background: #f0f3ff;
+    border: 1px solid #dfe5ff;
+    border-radius: 7px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 650;
+}
+
+.management-page button.invitation-code-button:hover {
+    background: #e5eaff;
+}
+
+.management-page button.invitation-code-button:disabled {
+    color: #8992a1;
+    background: #f5f7fa;
+    border-color: #e6eaf0;
+    cursor: not-allowed;
+}
+
+/* Role editor */
 
 .member-role-editor {
     position: relative;
@@ -349,6 +424,8 @@
     font-size: 0.8rem;
 }
 
+/* Remove member button */
+
 .management-page button.member-icon-button {
     display: grid;
     width: 2rem;
@@ -371,35 +448,58 @@
     border-color: #f7d8da;
 }
 
+/* Invitation row */
+
 .invitation-row {
+    align-items: center;
     background: linear-gradient(90deg, #fffdfa 0%, #fff 75%);
 }
 
+.invitation-row > .member-identity {
+    flex: 1 1 auto;
+}
+
+.invitation-row > .invitation-code-control {
+    align-self: center;
+}
+
+.invitation-row > .member-controls {
+    align-self: center;
+}
+
+/* Action area — separated from members and invitations */
+
 .member-add-row {
-    padding: 0.85rem 1.25rem;
-    border-top: 1px dashed #dfe5ee;
+    display: flex;
+    padding: 0;
+    background: #f5f7fb;
+    border-top: 1px solid #e4e8f0;
 }
 
 .management-page button.invite-trigger {
     display: flex;
     width: 100%;
+    min-height: 82px;
     align-items: center;
     gap: 0.8rem;
-    padding: 0.55rem;
+    padding: 1rem 1.25rem;
+    box-sizing: border-box;
     color: var(--text);
     text-align: left;
     background: transparent;
-    border-radius: 11px;
+    border: 0;
+    border-radius: 0;
 }
 
 .management-page button.invite-trigger:hover {
-    background: #f6f8fc;
+    background: #edf0f7;
 }
 
 .invite-plus {
     display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2.8rem;
+    height: 2.8rem;
+    box-sizing: border-box;
     flex: 0 0 auto;
     place-items: center;
     color: #4760c9;
@@ -423,11 +523,20 @@
 }
 
 .invitation-footnote {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    box-sizing: border-box;
     margin: 0;
-    padding: 0 1.4rem 1rem;
+    padding: 0 1.4rem;
     color: var(--muted);
     font-size: 0.78rem;
+    text-align: left;
+    background: #f5f7fb;
+    border-radius: 0 0 15px 15px;
 }
+
+/* Invitation dialog */
 
 .member-dialog {
     width: min(460px, calc(100% - 2rem));
@@ -500,6 +609,7 @@
 .member-dialog input[type="email"] {
     width: 100%;
     padding: 0.8rem 0.9rem;
+    box-sizing: border-box;
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -529,33 +639,106 @@
     background: #f5f6f8;
 }
 
+/* Mobile layout */
+
 @media (max-width: 600px) {
     .members-heading {
         padding: 0 0 1.25rem;
     }
 
     .member-row {
-        align-items: flex-start;
-        flex-wrap: wrap;
-        padding: 0.9rem;
+        display: grid;
+        grid-template-columns: 2.8rem minmax(0, 1fr) auto;
+        grid-template-rows: 1fr 1fr;
+        gap: 0.15rem 0.55rem;
+        height: 92px;
+        min-height: 92px;
+        padding: 0.45rem 0.7rem;
     }
 
-    .member-identity {
+    .member-row > .member-avatar {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+    }
+
+    .member-row > .member-identity {
+        grid-column: 2;
+        grid-row: 1 / span 2;
         align-self: center;
-        width: calc(100% - 3.8rem);
+        width: auto;
     }
 
-    .member-controls {
+    .member-row > .member-controls {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+        width: auto;
+        padding: 0;
+        align-self: center;
+    }
+
+    /* Invitations */
+    .invitation-row {
+        grid-template-columns: 2.8rem minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+        gap: 0.2rem 0.55rem;
+        height: auto;
+        min-height: 92px;
+        padding: 0.65rem 0.7rem;
+    }
+
+    .invitation-row > .member-avatar {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+    }
+
+    .invitation-row > .member-identity {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: end;
+    }
+
+    .invitation-row > .invitation-code-control {
+        grid-column: 2;
+        grid-row: 2;
+        align-self: start;
+        justify-self: stretch;
+        flex-wrap: nowrap;
+        gap: 0.25rem;
         width: 100%;
-        justify-content: flex-end;
-        padding-left: 3.7rem;
+    }
+
+    .invitation-row > .member-controls {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+        align-self: center;
+        justify-self: end;
+        width: auto;
+    }
+
+    .invitation-code-value {
+        flex: 1 1 auto;
+        overflow-wrap: anywhere;
+        font-size: 0.62rem;
+        letter-spacing: 0.02em;
+        white-space: normal;
+    }
+
+    .management-page button.invitation-code-button {
+        padding: 0.25rem 0.35rem;
+        font-size: 0.68rem;
     }
 
     .member-role-editor > form {
         right: -2.5rem;
     }
 
+    /* Full-width action entry */
     .member-add-row {
-        padding: 0.65rem;
+        padding: 0;
+    }
+
+    .management-page button.invite-trigger {
+        min-height: 76px;
+        padding: 0.75rem 0.7rem;
     }
 }

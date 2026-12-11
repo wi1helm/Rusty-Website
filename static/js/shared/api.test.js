@@ -8,7 +8,7 @@ test("apiFetch returns parsed JSON for successful responses", async () => {
         headers: { "content-type": "application/json" }
     });
 
-    const { response, data } = await apiFetch("/api/organizations/create", { method: "POST" });
+    const { response, data } = await apiFetch("/api/organizations/registration", { method: "POST" });
 
     assert.equal(response.status, 201);
     assert.deepEqual(data, { redirectTo: "/dashboard" });
@@ -22,7 +22,7 @@ test("apiFetch exposes the structured API error message and code", async () => {
         headers: { "content-type": "application/json" }
     });
 
-    await assert.rejects(apiFetch("/api/organizations/create", { method: "POST" }), error => {
+    await assert.rejects(apiFetch("/api/organizations/registration", { method: "POST" }), error => {
         assert.ok(error instanceof ApiError);
         assert.equal(error.status, 400);
         assert.equal(error.code, "invalid-email");

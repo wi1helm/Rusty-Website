@@ -23,7 +23,7 @@ Handlers use repository traits rather than depending directly on PostgreSQL. `Pr
 | `src/auth/` | Credential authentication, session lifecycle, and protected-request middleware |
 | `src/services/` | Application-level composition of repository and storage operations |
 | `src/storage/database/` | Database models, repository interfaces, mappings, and PostgreSQL implementation |
-| `src/storage/cache/` | Cache interface and Redis implementation used for sessions |
+| `src/storage/cache/` | Cache interface and Redis implementation used for sessions, rate limits, and short-lived invitations |
 | `src/storage/object/` | Object-storage interface, S3 implementation, and default images |
 | `migrations/` | SQLx schema migrations |
 | `templates/`, `static/` | Askama templates and browser assets |
@@ -32,10 +32,11 @@ Handlers use repository traits rather than depending directly on PostgreSQL. `Pr
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/login`, `/create`, `/organization` | Public HTML pages |
+| `GET` | `/login`, `/registration`, `/organization` | Public HTML pages |
+| `GET`, `POST` | `/join` | Join an organization using an invitation code entered manually |
 | `GET` | `/{slug}` | Public organization profile |
-| `GET` | `/dashboard`, `/profile` | Authenticated pages |
-| `POST` | `/api/organizations/create` | Organization signup |
+| `GET` | `/dashboard`, `/profile`, `/members`, `/settings` | Authenticated pages |
+| `POST` | `/api/organizations/registration` | Register an organization and its initial owner |
 | `POST` | `/api/auth/login` | Member login |
 | `POST` | `/api/profile/update` | Update the authenticated organization's profile |
 | `POST` | `/api/profile/image` | Upload a profile image |
@@ -51,6 +52,7 @@ Handlers use repository traits rather than depending directly on PostgreSQL. `Pr
 | `APP_HOST`, `APP_PORT` | IP address and port for the HTTP listener |
 | `DATABASE_URL` | PostgreSQL connection URL |
 | `CACHE_URL` | Redis connection URL |
+| `INVITATION_TTL_SECONDS` | Optional positive invitation lifetime in seconds; defaults to `900` |
 | `S3_ENDPOINT` | S3-compatible API endpoint |
 | `S3_BUCKET` | Bucket used for application objects |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Object-storage credentials |
@@ -59,17 +61,17 @@ Handlers use repository traits rather than depending directly on PostgreSQL. `Pr
 | `TRUSTED_PROXY_CIDRS` | Optional comma-separated proxy IPs/CIDRs allowed to supply `X-Forwarded-For`; empty means use the TCP peer address |
 | `ARGON2_MAX_CONCURRENCY` | Maximum simultaneous password hash/verify operations; defaults to `4` and should be benchmarked for the deployment hardware |
 
-The focused rate-limiting service in `src/services/rate_limiter.rs` owns policy identifiers, HMAC keys, limits, and Redis operations. Route middleware calls it before body deserialization for login, signup, and selected expensive anonymous GETs; handlers call it for exact-email policies. Every counter counts requests as soon as its check runs: successful logins, invalid passwords, and requests that later fail also consume the applicable budget. Login uses `LOGIN_IP_LIMIT=10` per `LOGIN_IP_WINDOW_SECONDS=60` and `LOGIN_IP_ACCOUNT_LIMIT=5` per `LOGIN_IP_ACCOUNT_WINDOW_SECONDS=300`; the latter combines the resolved source IP and exact email, so another IP cannot lock the account. There is no email-only login lockout. Signup uses `SIGNUP_IP_LIMIT=5` per `SIGNUP_IP_WINDOW_SECONDS=3600`, `SIGNUP_EMAIL_LIMIT=3` per `SIGNUP_EMAIL_WINDOW_SECONDS=3600`, and `SIGNUP_DAILY_IP_LIMIT=20` per `SIGNUP_DAILY_IP_WINDOW_SECONDS=86400`. Anonymous organization-profile and image reads share `PUBLIC_READ_IP_LIMIT=120` per `PUBLIC_READ_IP_WINDOW_SECONDS=60`; static pages and authenticated routes do not receive this policy automatically. Limits are configurable through the corresponding environment variables. An exceeded budget returns HTTP 429 with `Retry-After`; Redis failures fail closed with HTTP 503.
+The focused rate-limiting service in `src/services/rate_limiter.rs` owns policy identifiers, HMAC keys, limits, and Redis operations. Route middleware calls it before body deserialization for login, account onboarding, and selected anonymous reads; handlers call it for exact-email policies. Every counter counts requests as soon as its check runs: successful logins, invalid passwords, and requests that later fail also consume the applicable budget. Login uses `LOGIN_IP_LIMIT=10` per `LOGIN_IP_WINDOW_SECONDS=60` and `LOGIN_IP_ACCOUNT_LIMIT=5` per `LOGIN_IP_ACCOUNT_WINDOW_SECONDS=300`; the latter combines the resolved source IP and exact email, so another IP cannot lock the account. There is no email-only login lockout. Registration, join submissions, and invitation-creation requests share `ACCOUNT_ONBOARDING_IP_LIMIT=5` per `ACCOUNT_ONBOARDING_IP_WINDOW_SECONDS=3600` and `ACCOUNT_ONBOARDING_DAILY_IP_LIMIT=20` per `ACCOUNT_ONBOARDING_DAILY_IP_WINDOW_SECONDS=86400`; registration and join submissions also share `ACCOUNT_ONBOARDING_EMAIL_LIMIT=3` per `ACCOUNT_ONBOARDING_EMAIL_WINDOW_SECONDS=3600`. `GET /join` uses the separate `PUBLIC_PAGE_READ_IP_LIMIT=120` per `PUBLIC_PAGE_READ_IP_WINDOW_SECONDS=3600` budget; it does not consume the POST/onboarding budget. Anonymous organization-profile and image reads share `PUBLIC_READ_IP_LIMIT=120` per `PUBLIC_READ_IP_WINDOW_SECONDS=60`; other static pages and authenticated routes do not receive these policies automatically. An exceeded budget returns HTTP 429 with `Retry-After`; Redis failures fail closed with HTTP 503.
 
-All current counters use a **fixed window**: expiry is measured from the first request that creates the counter, and later requests do not extend it. The 24-hour signup IP budget is therefore a 24-hour expiry window, **not** a calendar-day limit. A **rolling window** would consider requests during the preceding duration; a **calendar window** would reset at a defined boundary such as midnight. Rolling semantics may be revisited if abuse patterns justify the extra complexity; no rolling or calendar window is currently implemented. Checks are atomic individually but are not a single transaction across policies: for example, an IP counter may remain consumed when a later email or daily-budget check rejects, or when a later Redis operation fails.
+All current counters use a **fixed window**: expiry is measured from the first request that creates the counter, and later requests do not extend it. The 24-hour account-onboarding IP budget is therefore a 24-hour expiry window, **not** a calendar-day limit. A **rolling window** would consider requests during the preceding duration; a **calendar window** would reset at a defined boundary such as midnight. Rolling semantics may be revisited if abuse patterns justify the extra complexity; no rolling or calendar window is currently implemented. Checks are atomic individually but are not a single transaction across policies: for example, an IP counter may remain consumed when a later email or daily-budget check rejects, or when a later Redis operation fails.
 
 Rate-limit Redis keys contain only a policy name and an HMAC-SHA-256 digest; raw email addresses are not stored in keys. Email identities preserve the exact submitted string because PostgreSQL account lookup currently uses exact equality. Do not rotate `RATE_LIMIT_HMAC_KEY` casually: doing so resets active limiter windows.
 
-Email identity is currently consistent and case-sensitive across the account unique constraint (`organization_members.email TEXT UNIQUE`), account lookup (`WHERE email = $1`), signup persistence, and HMAC-based rate-limit identifiers. No case folding or other email normalization is applied in any of these paths.
+Organization invitations normalize email addresses by trimming whitespace and lowercasing before comparing or joining an invited member. Organization registration and member login currently preserve the submitted email string, so email identity normalization is not yet globally consistent; the unique constraint and repository lookups remain exact-string based.
 
 When adding an API or public resource endpoint, explicitly consider authentication, HTTP method, request cost, and abuse potential—not only POST methods. Register anonymous API routes through `public_api_route` in `src/api/mod.rs` with an `EndpointIpPolicy`; attach `ip_limited` to a public page/resource route when its work warrants an IP budget. For policies requiring request data such as email, call the rate-limiting service from the handler before expensive hashing, database, or external-service work. Add tests for the selected policy and its rejection/failure behavior; do not assume every GET needs the same strict limit. This is a lightweight route-registration convention, not a generic framework.
 
-**Pre-production TODO:** Per-IP and per-email signup budgets reduce but do not prevent distributed signup automation using multiple IP addresses and email addresses. Before production, decide whether email verification, additional abuse monitoring, signup restrictions, or another anti-automation mechanism is necessary.
+**Pre-production TODO:** Per-IP and per-email registration and join budgets reduce but do not prevent distributed account-onboarding automation using multiple IP addresses and email addresses. Before production, decide whether email verification, additional abuse monitoring, registration restrictions, or another anti-automation mechanism is necessary.
 
 For reverse-proxy deployments, set `TRUSTED_PROXY_CIDRS` to only the immediate proxy addresses or networks that connect to the app (for Docker Compose, inspect the Caddy container's network and allow only the relevant subnet). Caddy should be the only public ingress and must append/overwrite `X-Forwarded-For` with the actual client address. Forwarding headers from untrusted TCP peers are ignored; trusting a broad network that clients can join allows IP spoofing. If no proxy CIDR is configured, requests are safely grouped by the direct TCP peer address instead.
 
@@ -110,12 +112,12 @@ Run the integration tests with:
 ./scripts/integration-test.sh
 ```
 
-This requires Docker Compose, Node.js/npm at the version in `.nvmrc`, the Rust toolchain, `curl`, and `python3`. The script runs `npm test` (JavaScript and Rust tests), starts PostgreSQL, Redis, and S3-compatible storage in a uniquely named Compose project with temporary host ports, builds and starts the app, and runs all scenarios against those services. Scenarios cover signup and sessions, login and access control (including expired sessions), profile and graph persistence, graph validation, and image uploads with invalid-input cases.
+This requires Docker Compose, Node.js/npm at the version in `.nvmrc`, the Rust toolchain, `curl`, and `python3`. The script runs `npm test` (JavaScript and Rust tests), starts PostgreSQL, Redis, and S3-compatible storage in a uniquely named Compose project with temporary host ports, builds and starts the app, and runs all scenarios against those services. Scenarios cover organization registration and sessions, login and access control (including expired sessions), profile and graph persistence, graph validation, and image uploads with invalid-input cases.
 
 Run just one scenario by name when iterating:
 
 ```sh
-./scripts/integration-test.sh signup-session
+./scripts/integration-test.sh registration-session
 ./scripts/integration-test.sh login-access
 ./scripts/integration-test.sh profile-update
 ./scripts/integration-test.sh graph-update
@@ -133,8 +135,8 @@ The script removes only that project's containers and volumes on exit; it does n
 ## Known limitations and follow-ups
 
 - **Legacy credentials:** Passwords are now hashed with Argon2 and verified against the stored hash. Any accounts created by an earlier plaintext-password implementation will need a password reset or a safe migration before those users can log in.
-- **Registration and verification:** Organization creation currently creates the organization and its initial owner, then signs the owner in; it does not verify email ownership or whether the organization is legitimate. See [the registration design note](docs/registration-and-verification.md) for the current model, the reason the workflow is a function today, and recommendations for future join and verification flows. Decide the required anti-automation and organization-verification policies before production.
+- **Registration and verification:** Registering an organization also registers its initial owner and signs that owner in; it does not verify email ownership or whether the organization is legitimate. Organization invitations are short-lived Redis-only records (15 minutes by default), and joining requires a manually entered code plus the invited email. See [the registration design note](docs/registration-and-verification.md) for the current invitation flow and remaining verification decisions. Decide the required anti-automation and organization-verification policies before production.
 - **Session logout:** There is no logout route, although the session manager can delete a session. Sessions currently expire after 24 hours; add a route that deletes the server-side session and clears the browser cookie.
 - **Database rollback:** The eight current SQLx migrations have no corresponding down migrations, so `sqlx migrate revert` cannot roll them back.
 - **Developer onboarding:** `.env.example` provides placeholder settings; copy it to a local `.env.dev` or `.env.staging` and replace values as needed. Local environment files remain ignored so real credentials are not committed.
-- **API response shape:** API errors use an HTTP status and a JSON body shaped as `{"error":{"code":"invalid-email","message":"Please enter a valid email address."}}`. Login and signup return JSON with a `redirectTo` location on success; protected profile and image updates use `200 OK` or `204 No Content`. Browser forms display API messages inline, while HTML page routes retain their own navigation redirects.
+- **API response shape:** API errors use an HTTP status and a JSON body shaped as `{"error":{"code":"invalid-email","message":"Please enter a valid email address."}}`. Login and registration return JSON with a `redirectTo` location on success; protected profile and image updates use `200 OK` or `204 No Content`. Browser forms display API messages inline, while HTML page routes retain their own navigation redirects.

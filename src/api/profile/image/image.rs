@@ -12,24 +12,24 @@ use crate::api::error::{ApiErrorCode, api_error};
 use crate::api::profile::get_profile;
 use crate::api::profile::image::normalizer::ImageNormalizer;
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
-use crate::storage::database::NewProfileImage;
+use crate::storage::database::NewImage;
 use crate::{
     auth::CurrentUser,
     storage::{
-        database::{ProfileImageType, ProfileRepository},
-        object::ObjectStorage,
+        database::{ImageType, ProfileRepository},
+        object::ProfileImageRepository,
     },
 };
 
 const MAX_LENGTH_OF_IMAGE_TYPE: usize = 32;
 
 struct UploadedImage {
-    image_type: ProfileImageType,
+    image_type: ImageType,
     data: Vec<u8>,
     content_type: String,
 }
 
-pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(object_storage): State<Arc<dyn ObjectStorage>>, CurrentUser(user): CurrentUser, multipart: Multipart) -> impl IntoResponse {
+pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(profile_images): State<Arc<dyn ProfileImageRepository>>, CurrentUser(user): CurrentUser, multipart: Multipart) -> impl IntoResponse {
     if !user.role.can_edit_profiles() {
         return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
     }
@@ -65,15 +65,15 @@ pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(ob
         Err(status) => return status.into_response(),
     };
     let old_storage_key = match normalized.image_type {
-        ProfileImageType::Logo => profile.logo.storage_key.clone(),
-        ProfileImageType::Banner => profile.banner.storage_key.clone(),
+        ImageType::Logo => profile.logo.storage_key.clone(),
+        ImageType::Banner => profile.banner.storage_key.clone(),
     };
 
     let storage_key = format!("organizations/{}/profile/{}/{}.webp", user.organization.id, normalized.image_type.as_str(), uuid::Uuid::new_v4());
 
     let file_size = normalized.data.len() as i64;
 
-    match object_storage.put(&storage_key, normalized.data, normalized.content_type).await {
+    match profile_images.store_profile_image(&storage_key, normalized.data, normalized.content_type).await {
         Ok(()) => {}
         Err(error) => {
             tracing::error!(?error,organization_id = user.organization.id,storage_key = %storage_key,"failed to upload profile image");
@@ -81,14 +81,14 @@ pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(ob
         }
     }
 
-    let new_image = NewProfileImage { organization_id: user.organization.id, image_type: normalized.image_type, storage_key: storage_key.clone(), content_type: normalized.content_type.to_string(), width: normalized.width as i32, height: normalized.height as i32, file_size };
+    let new_image = NewImage { organization_id: user.organization.id, image_type: normalized.image_type, storage_key: storage_key.clone(), content_type: normalized.content_type.to_string(), width: normalized.width as i32, height: normalized.height as i32, file_size };
 
     match profiles.update_profile_image(new_image).await {
         Ok(Some(_)) => {}
         Ok(None) => {
             tracing::error!(organization_id = user.organization.id, profile_id = profile.id, storage_key = %storage_key, "profile image update did not find a profile");
 
-            if let Err(cleanup_error) = object_storage.delete(&storage_key).await {
+            if let Err(cleanup_error) = profile_images.delete_profile_image(&storage_key).await {
                 tracing::error!(?cleanup_error, organization_id = user.organization.id, storage_key = %storage_key, "failed to clean up uploaded profile image after missing profile");
             }
 
@@ -97,7 +97,7 @@ pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(ob
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, profile_id = profile.id, storage_key = %storage_key, "failed to save profile image to database");
 
-            match object_storage.delete(&storage_key).await {
+            match profile_images.delete_profile_image(&storage_key).await {
                 Ok(()) => {}
                 Err(cleanup_error) => {
                     tracing::error!(?cleanup_error, organization_id = user.organization.id, profile_id = profile.id, storage_key = %storage_key, "failed to clean up profile image after database failure");
@@ -109,7 +109,7 @@ pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(ob
     };
 
     if old_storage_key != storage_key && old_storage_key != DEFAULT_LOGO_KEY && old_storage_key != DEFAULT_BANNER_KEY {
-        match object_storage.delete(&old_storage_key).await {
+        match profile_images.delete_profile_image(&old_storage_key).await {
             Ok(()) => {}
             Err(error) => {
                 tracing::error!(?error, organization_id = user.organization.id, profile_id = profile.id, storage_key = %old_storage_key,"failed to delete old profile image");
@@ -164,8 +164,8 @@ async fn next_field(multipart: &mut Multipart, organization_id: i64) -> Result<O
 /// Reads and parses the `image_type` multipart field.
 ///
 /// The field is consumed because `Field::text()` takes ownership of the field.
-/// The value is bounded before it is converted into a `ProfileImageType`.
-async fn parse_image_type(field: Field<'_>, image_type: &mut Option<ProfileImageType>, organization_id: i64) -> Result<(), StatusCode> {
+/// The value is bounded before it is converted into a `ImageType`.
+async fn parse_image_type(field: Field<'_>, image_type: &mut Option<ImageType>, organization_id: i64) -> Result<(), StatusCode> {
     if image_type.is_some() {
         tracing::debug!(organization_id, "duplicate image_type field");
         return Err(StatusCode::BAD_REQUEST);
@@ -180,7 +180,7 @@ async fn parse_image_type(field: Field<'_>, image_type: &mut Option<ProfileImage
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    *image_type = ProfileImageType::from_str(value.trim());
+    *image_type = ImageType::from_str(value.trim());
 
     Ok(())
 }
@@ -299,7 +299,7 @@ mod tests {
 
         let uploaded = result.unwrap();
 
-        assert!(matches!(uploaded.image_type, ProfileImageType::Logo));
+        assert!(matches!(uploaded.image_type, ImageType::Logo));
         assert_eq!(uploaded.data, image);
         assert_eq!(uploaded.content_type, "image/png");
     }

@@ -4,19 +4,19 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::storage::database::{DatabaseOrganization, OrganizationRepository, PositionRepository, ProfileRepository};
-use crate::storage::object::ObjectStorage;
+use crate::storage::database::{GraphRepository, Organization, OrganizationRepository, ProfileRepository};
+use crate::storage::object::ProfileImageRepository;
 
 pub struct ProfileService {
     organizations: Arc<dyn OrganizationRepository>,
     profiles: Arc<dyn ProfileRepository>,
-    positions: Arc<dyn PositionRepository>,
-    object_storage: Arc<dyn ObjectStorage>,
+    graph: Arc<dyn GraphRepository>,
+    profile_images: Arc<dyn ProfileImageRepository>,
 }
 
 impl ProfileService {
-    pub fn new(organizations: Arc<dyn OrganizationRepository>, profiles: Arc<dyn ProfileRepository>, positions: Arc<dyn PositionRepository>, object_storage: Arc<dyn ObjectStorage>) -> Self {
-        Self { organizations, profiles, positions, object_storage }
+    pub fn new(organizations: Arc<dyn OrganizationRepository>, profiles: Arc<dyn ProfileRepository>, graph: Arc<dyn GraphRepository>, profile_images: Arc<dyn ProfileImageRepository>) -> Self {
+        Self { organizations, profiles, graph, profile_images }
     }
 
     // TODO: Return repository failures separately from missing profiles; callers currently treat both as 404s.
@@ -46,7 +46,7 @@ impl ProfileService {
         self.load_profile(organization).await
     }
 
-    async fn load_profile(&self, organization: DatabaseOrganization) -> Option<ProfileView> {
+    async fn load_profile(&self, organization: Organization) -> Option<ProfileView> {
         let profile = match self.profiles.find_profile_by_organization_id(organization.id).await {
             Ok(Some(profile)) => profile,
             Ok(None) => {
@@ -59,7 +59,7 @@ impl ProfileService {
             }
         };
 
-        let positions = match self.positions.find_positions_by_organization_id(profile.organization_id).await {
+        let positions = match self.graph.find_positions_by_organization_id(profile.organization_id).await {
             Ok(positions) => positions,
             Err(error) => {
                 tracing::error!(?error, organization_id = profile.organization_id, "failed to load organization positions");
@@ -67,7 +67,7 @@ impl ProfileService {
             }
         };
 
-        let connections = match self.positions.find_position_connections_by_organization_id(profile.organization_id).await {
+        let connections = match self.graph.find_position_connections_by_organization_id(profile.organization_id).await {
             Ok(connections) => connections,
             Err(error) => {
                 tracing::error!(?error, organization_id = profile.organization_id, "failed to load organization graph connections");
@@ -76,8 +76,8 @@ impl ProfileService {
         };
 
         let links = profile.links.into_iter().map(|link| LinkView { label: link.label, url: link.url }).collect();
-        let logo = ImageView { url: self.object_storage.url(&profile.logo.storage_key), alt: format!("{} logo", profile.display_name) };
-        let banner = ImageView { url: self.object_storage.url(&profile.banner.storage_key), alt: format!("{} banner", profile.display_name) };
+        let logo = ImageView { url: self.profile_images.profile_image_url(&profile.logo.storage_key), alt: format!("{} logo", profile.display_name) };
+        let banner = ImageView { url: self.profile_images.profile_image_url(&profile.banner.storage_key), alt: format!("{} banner", profile.display_name) };
         let positions = positions.into_iter().map(|position| PositionView { id: position.id, title: position.title, description: position.description, current_status_id: position.current_status_id, statuses: position.statuses.into_iter().map(|status| StatusView { id: status.id, status: status.status.as_str().to_string(), information: status.information }).collect() }).collect();
 
         Some(ProfileView { organization: OrganizationView { name: organization.name, slug: organization.slug }, display_name: profile.display_name, about: profile.about, links, logo, banner, graph: GraphView { positions, connections: connections.into_iter().map(|connection| ConnectionView { from: connection.from, to: connection.to }).collect() } })

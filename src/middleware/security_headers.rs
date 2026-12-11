@@ -1,10 +1,6 @@
 use axum::{
-    Router,
-    body::Body,
-    http::{HeaderValue, StatusCode, header},
-    middleware,
+    http::{HeaderValue, header},
     response::Response,
-    routing::post,
 };
 
 /// Adds browser-facing security headers to every response.
@@ -25,7 +21,13 @@ pub(crate) async fn add_security_headers(mut response: Response) -> Response {
 mod tests {
     use super::*;
     use crate::middleware::csrf::csrf_protection;
-    use axum::http::header;
+    use axum::{
+        Router,
+        body::Body,
+        http::{StatusCode, header},
+        middleware,
+        routing::post,
+    };
     use tower::ServiceExt;
 
     #[tokio::test]

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::api::profile::get_profile;
 use crate::api::validation::{is_valid_about, is_valid_name, is_valid_url};
 use crate::auth::CurrentUser;
-use crate::storage::database::{DatabaseProfile, NewProfileLink, ProfileRepository, UpdateProfile};
+use crate::storage::database::{NewLink, Profile, ProfileRepository, UpdateProfile};
 
 #[derive(Debug)]
 pub enum UpdateRequestValidationError {
@@ -65,15 +65,9 @@ impl UpdateRequest {
     }
 }
 
-impl PartialEq<ValidatedUpdateRequest> for DatabaseProfile {
+impl PartialEq<ValidatedUpdateRequest> for Profile {
     fn eq(&self, other: &ValidatedUpdateRequest) -> bool {
-        self.display_name == other.display_name
-            && self.about == other.about
-            && self.links.len() == other.links.len()
-            && self.links.iter().zip(&other.links).all(|(old, new)| {
-                old.label == new.label && old.url == new.url
-                //TODO add position thingy
-            })
+        self.display_name == other.display_name && self.about == other.about && self.links.len() == other.links.len() && self.links.iter().zip(&other.links).all(|(old, new)| old.label == new.label && old.url == new.url)
     }
 }
 
@@ -94,7 +88,6 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
             return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidLink, "Please check the profile links and try again.");
         }
     };
-    //TODo use the old profile to check if we actually need to update this profile.
     let old_profile = match get_profile(profiles.as_ref(), user.organization.id).await {
         Ok(profile) => profile,
         Err(response) => return response,
@@ -104,7 +97,7 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
         return StatusCode::OK.into_response();
     }
 
-    let new_links = validated.links.into_iter().enumerate().map(|(position, link)| NewProfileLink { label: link.label, url: link.url, position: position as i32 }).collect();
+    let new_links = validated.links.into_iter().enumerate().map(|(position, link)| NewLink { label: link.label, url: link.url, position: position as i32 }).collect();
 
     let new_profile = UpdateProfile { display_name: validated.display_name, about: validated.about };
     // TODO(AUDIT): [MEDIUM] Make profile fields and links update atomically (AUDIT-005)

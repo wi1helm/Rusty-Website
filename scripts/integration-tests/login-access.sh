@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-signup_account login-access
+register_organization login-access
 
 WRONG_PASSWORD='Incorrect-password-1'
 http_request "${TEST_ID}-wrong-login" \

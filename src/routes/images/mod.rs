@@ -6,15 +6,15 @@ use axum::{
 };
 use std::sync::Arc;
 
-use crate::storage::object::{ObjectStorage, ObjectStorageError};
+use crate::storage::object::{ObjectStorageError, ProfileImageRepository};
 
-pub async fn get_image(State(object_storage): State<Arc<dyn ObjectStorage>>, Path(key): Path<String>) -> Result<Response, StatusCode> {
+pub async fn get_image(State(profile_images): State<Arc<dyn ProfileImageRepository>>, Path(key): Path<String>) -> Result<Response, StatusCode> {
     // We only serve WebP images.
     if !key.ends_with(".webp") {
         return Err(StatusCode::NOT_FOUND);
     }
 
-    let bytes = match object_storage.get(&key).await {
+    let bytes = match profile_images.get_profile_image(&key).await {
         Ok(bytes) => bytes,
 
         Err(ObjectStorageError::NotFound) => {
@@ -55,18 +55,18 @@ mod tests {
         Failed,
     }
 
-    struct FakeObjectStorage {
+    struct FakeProfileImageRepository {
         outcome: GetOutcome,
         get_calls: Arc<AtomicUsize>,
     }
 
     #[async_trait::async_trait]
-    impl ObjectStorage for FakeObjectStorage {
-        async fn put(&self, _key: &str, _data: Vec<u8>, _content_type: &str) -> Result<(), ObjectStorageError> {
+    impl ProfileImageRepository for FakeProfileImageRepository {
+        async fn store_profile_image(&self, _key: &str, _data: Vec<u8>, _content_type: &str) -> Result<(), ObjectStorageError> {
             Ok(())
         }
 
-        async fn get(&self, _key: &str) -> Result<Vec<u8>, ObjectStorageError> {
+        async fn get_profile_image(&self, _key: &str) -> Result<Vec<u8>, ObjectStorageError> {
             self.get_calls.fetch_add(1, Ordering::SeqCst);
             match self.outcome {
                 GetOutcome::Found => Ok(b"image bytes".to_vec()),
@@ -75,18 +75,18 @@ mod tests {
             }
         }
 
-        async fn delete(&self, _key: &str) -> Result<(), ObjectStorageError> {
+        async fn delete_profile_image(&self, _key: &str) -> Result<(), ObjectStorageError> {
             Ok(())
         }
 
-        fn url(&self, key: &str) -> String {
+        fn profile_image_url(&self, key: &str) -> String {
             format!("https://images.example/{key}")
         }
     }
 
     fn image_router(outcome: GetOutcome) -> (Router, Arc<AtomicUsize>) {
         let get_calls = Arc::new(AtomicUsize::new(0));
-        let storage: Arc<dyn ObjectStorage> = Arc::new(FakeObjectStorage { outcome, get_calls: get_calls.clone() });
+        let storage: Arc<dyn ProfileImageRepository> = Arc::new(FakeProfileImageRepository { outcome, get_calls: get_calls.clone() });
         let router = Router::new().route("/images/{*key}", get(get_image)).with_state(storage);
 
         (router, get_calls)

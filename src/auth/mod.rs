@@ -26,7 +26,7 @@ pub use extractor::CurrentUser;
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser {
     pub member_id: i64,
-    pub role: crate::storage::database::OrganizationRole,
+    pub role: crate::storage::database::Role,
     pub organization: AssociatedOrganization,
 }
 

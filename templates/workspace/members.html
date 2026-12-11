@@ -9,17 +9,10 @@
 {% block workspace_content %}
 <section class="management-page">
 
-    {% if !notice.is_empty() %}<p class="management-notice" role="status">{{ notice }}</p>{% endif %}
-    {% if !invitation_url.is_empty() %}
-    <div class="management-notice invitation-link-notice" role="status">
-        <div>
-            <strong>Your invite link is ready</strong>
-            <p>Share this one-time link with the new member. It expires in seven days.</p>
-        </div>
-        <a href="{{ invitation_url }}">{{ invitation_url }}</a>
+    <div class="management-notice-slot">
+        {% if !notice.is_empty() %}<p class="management-notice" data-temporary-notice role="status">{{ notice }}</p>{%
+        endif %}
     </div>
-    {% endif %}
-
     <section aria-label="Organization people" class="member-panel">
         <ul class="member-list">
             {% for member in members %}
@@ -71,12 +64,20 @@
             <li class="member-row invitation-row">
                 <span aria-hidden="true" class="member-avatar invitation-avatar">✉</span>
                 <div class="member-identity">
-                    <div class="member-name-line"><strong>{{ invitation.email }}</strong><span class="pending-badge">Invited</span>
+                    <div class="member-name-line"><strong>{{ invitation.email }}</strong>
                     </div>
                     <span class="member-meta">Expires {{ invitation.expires_at }}</span>
                 </div>
+                {% if can_manage_members %}
+                <div class="invitation-code-control" data-invitation-code>
+                    <code aria-label="Invitation code" class="invitation-code-value" data-code-value>{{ invitation.code
+                        }}</code>
+                    <button class="invitation-code-button" data-copy-code type="button">Copy</button>
+                    <span aria-live="polite" class="visually-hidden" data-copy-status></span>
+                </div>
+                {% endif %}
                 <div class="member-controls">
-                    <span class="role-badge role-{{ invitation.role_class }}">{{ invitation.role }}</span>
+                    <span class="role-badge role-pending">Pending</span>
                     {% if can_manage_members %}
                     <form action="/members/invitations/{{ invitation.id }}/revoke" method="post"
                           onsubmit="return confirm('Revoke this pending invitation?')">
@@ -99,7 +100,7 @@
             </li>
             {% endif %}
         </ul>
-        <p class="invitation-footnote">Invitations are single-use links and expire after seven days.</p>
+        <p class="invitation-footnote">Invitation codes are single-use and expire automatically.</p>
     </section>
 
     {% if can_manage_members %}
@@ -117,7 +118,7 @@
                    required type="email">
             <div class="member-dialog-actions">
                 <button class="invite-cancel-button" data-close-invite-dialog type="button">Cancel</button>
-                <button class="invite-submit-button" type="submit">Create invite link</button>
+                <button class="invite-submit-button" type="submit">Create invitation code</button>
             </div>
         </form>
     </dialog>
@@ -126,6 +127,5 @@
 {% endblock %}
 
 {% block scripts %}
-{% if can_manage_members %}
-<script src="/assets/js/members.js" type="module"></script>{% endif %}
+<script src="/assets/js/members.js" type="module"></script>
 {% endblock %}

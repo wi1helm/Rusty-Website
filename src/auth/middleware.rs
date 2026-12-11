@@ -200,7 +200,7 @@ fn create_authentication_response(is_api_request: bool, status: StatusCode, code
     if is_api_request {
         return api_error(status, code, message);
     }
-    if (status == StatusCode::UNAUTHORIZED) {
+    if status == StatusCode::UNAUTHORIZED {
         return Redirect::to("/login").into_response();
     }
     status.into_response()
@@ -210,8 +210,8 @@ fn create_authentication_response(is_api_request: bool, status: StatusCode, code
 mod tests {
     use super::*;
     use crate::storage::{
-        cache::{Cache, CacheError},
-        database::{CreateMemberError, DatabaseError, DatabaseMember, DatabaseMemberWithOrganization, MemberCredentials, MemberManagementOutcome, MemberRepository, NewMember, OrganizationRole},
+        cache::{CacheError, SessionRepository},
+        database::{CreateMemberError, DatabaseError, Member, MemberCredentials, MemberManagementOutcome, MemberRepository, MemberWithOrganization, NewMember, Role},
     };
     use async_trait::async_trait;
     use axum::{
@@ -227,21 +227,17 @@ mod tests {
     struct EmptyCache;
 
     #[async_trait]
-    impl Cache for EmptyCache {
-        async fn get(&self, _key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+    impl SessionRepository for EmptyCache {
+        async fn get_session(&self, _key: &str) -> Result<Option<Vec<u8>>, CacheError> {
             Ok(None)
         }
 
-        async fn set(&self, _key: &str, _value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+        async fn store_session(&self, _key: &str, _value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
             Ok(())
         }
 
-        async fn delete(&self, _key: &str) -> Result<(), CacheError> {
+        async fn delete_session(&self, _key: &str) -> Result<(), CacheError> {
             Ok(())
-        }
-
-        async fn increment_with_expiry(&self, _key: &str, ttl: Duration) -> Result<(u64, Duration), CacheError> {
-            Ok((1, ttl))
         }
     }
 
@@ -257,15 +253,15 @@ mod tests {
             Ok(None)
         }
 
-        async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<DatabaseMemberWithOrganization>, DatabaseError> {
+        async fn find_member_with_organization_by_member_id(&self, _member_id: i64) -> Result<Option<MemberWithOrganization>, DatabaseError> {
             Ok(None)
         }
 
-        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<DatabaseMember>, DatabaseError> {
+        async fn find_members_by_organization_id(&self, _organization_id: i64) -> Result<Vec<Member>, DatabaseError> {
             Ok(Vec::new())
         }
 
-        async fn update_member_role(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64, _role: OrganizationRole) -> Result<MemberManagementOutcome, DatabaseError> {
+        async fn update_member_role(&self, _organization_id: i64, _actor_id: i64, _target_member_id: i64, _role: Role) -> Result<MemberManagementOutcome, DatabaseError> {
             Ok(MemberManagementOutcome::NotFound)
         }
 

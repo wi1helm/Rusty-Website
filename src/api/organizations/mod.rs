@@ -3,9 +3,9 @@ use crate::api::rate_limited_api_route;
 use crate::services::rate_limiter::EndpointIpPolicy;
 use axum::{Router, extract::DefaultBodyLimit, routing::post};
 
-mod create;
+mod registration;
 
 /// Composes anonymous organization registration endpoints.
 pub fn router(context: Context) -> Router<Context> {
-    rate_limited_api_route("/create", post(create::create).layer(DefaultBodyLimit::max(16 * 1024)), context.rate_limiter.clone(), EndpointIpPolicy::Signup)
+    rate_limited_api_route("/registration", post(registration::register).layer(DefaultBodyLimit::max(16 * 1024)), context.rate_limiter.clone(), EndpointIpPolicy::AccountOnboarding)
 }

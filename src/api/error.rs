@@ -28,7 +28,7 @@ pub enum ApiErrorCode {
     InvalidSlug,
     AccountCreated,
     OrganizationExists,
-    SignupFailed,
+    RegistrationFailed,
     InvalidCredentials,
     InvalidGraph,
     ProfileNotFound,
