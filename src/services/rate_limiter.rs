@@ -140,8 +140,9 @@ impl RateLimiter {
         self.increment(RateLimitPolicy::LoginIp, &ip.to_string(), self.config.login_ip_limit, self.config.login_ip_window).await
     }
 
-    /// Counts login requests for an exact email from this IP; it never blocks the email globally.
+    /// Counts login requests for an email from this IP; it never blocks the email globally.
     pub async fn check_login_ip_account_request(&self, ip: IpAddr, email: &str) -> Result<(), RateLimitError> {
+        let email = email.to_lowercase();
         self.increment(RateLimitPolicy::LoginIpAccount, &format!("{ip}\0{email}"), self.config.login_ip_account_limit, self.config.login_ip_account_window).await
     }
 
@@ -151,9 +152,10 @@ impl RateLimiter {
         self.increment(RateLimitPolicy::AccountOnboardingDailyIp, &ip.to_string(), self.config.account_onboarding_daily_ip_limit, self.config.account_onboarding_daily_ip_window).await
     }
 
-    /// Counts onboarding requests for the exact submitted email before password hashing or writes.
+    /// Counts onboarding requests for the submitted email before password hashing or writes.
     pub async fn check_account_onboarding_email_request(&self, email: &str) -> Result<(), RateLimitError> {
-        self.increment(RateLimitPolicy::AccountOnboardingEmail, email, self.config.account_onboarding_email_limit, self.config.account_onboarding_email_window).await?;
+        let email = email.to_lowercase();
+        self.increment(RateLimitPolicy::AccountOnboardingEmail, &email, self.config.account_onboarding_email_limit, self.config.account_onboarding_email_window).await?;
         Ok(())
     }
 
@@ -281,12 +283,22 @@ mod tests {
     async fn account_onboarding_email_limit_is_shared_across_ips_and_emails_are_independent() {
         let limiter = limiter(Arc::new(MemoryCache::default()));
 
-        for ip in ["192.0.2.1", "192.0.2.2", "192.0.2.3"] {
+        for (ip, email) in [("192.0.2.1", "one@example.com"), ("192.0.2.2", "One@Example.com"), ("192.0.2.3", "ONE@example.com")] {
             limiter.check_account_onboarding_ip_request(ip.parse().unwrap()).await.unwrap();
-            limiter.check_account_onboarding_email_request("one@example.com").await.unwrap();
+            limiter.check_account_onboarding_email_request(email).await.unwrap();
         }
         assert!(matches!(limiter.check_account_onboarding_email_request("one@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingEmail, .. })));
         limiter.check_account_onboarding_email_request("two@example.com").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn onboarding_email_budget_is_shared_across_unicode_case_variants() {
+        let config = RateLimitConfig { account_onboarding_email_limit: 1, ..RateLimitConfig::default() };
+        let limiter = RateLimiter::new(Arc::new(MemoryCache::default()), config, "a test hmac secret with enough entropy bytes".to_owned(), Vec::new());
+
+        limiter.check_account_onboarding_email_request("Ä@example.com").await.unwrap();
+
+        assert!(matches!(limiter.check_account_onboarding_email_request("ä@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::AccountOnboardingEmail, .. })));
     }
 
     #[tokio::test]
@@ -295,8 +307,8 @@ mod tests {
         let first_ip = "192.0.2.1".parse().unwrap();
         let second_ip = "192.0.2.2".parse().unwrap();
 
-        for _ in 0..5 {
-            limiter.check_login_ip_account_request(first_ip, "same@example.com").await.unwrap();
+        for email in ["same@example.com", "Same@Example.com", "SAME@example.com", "sAmE@example.com", "same@EXAMPLE.COM"] {
+            limiter.check_login_ip_account_request(first_ip, email).await.unwrap();
         }
         assert!(matches!(limiter.check_login_ip_account_request(first_ip, "same@example.com").await, Err(RateLimitError::Exceeded { policy: RateLimitPolicy::LoginIpAccount, .. })));
         limiter.check_login_ip_account_request(second_ip, "same@example.com").await.unwrap();

@@ -407,9 +407,10 @@ impl ProfileRepository for PostgresDatabase {
         Ok(Some(Profile { id, organization_id, display_name, about, logo, banner, links, updated_by_member_id, created_at, updated_at }))
     }
 
-    /// Updates the profile associated with an organization.
-    async fn update_profile(&self, organization_id: i64, member_id: i64, profile: UpdateProfile) -> Result<Option<Profile>, DatabaseError> {
-        let updated_profile_id = sqlx::query_scalar!(
+    async fn update_profile_with_links(&self, organization_id: i64, member_id: i64, profile: UpdateProfile, links: Vec<NewLink>) -> Result<bool, DatabaseError> {
+        let mut tx = self.pool.begin().await?;
+
+        let updated_profile_id = sqlx::query_scalar::<_, i64>(
             r#"
             UPDATE organization_profiles
             SET
@@ -420,19 +421,43 @@ impl ProfileRepository for PostgresDatabase {
             WHERE organization_id = $1
             RETURNING id
             "#,
-            organization_id,
-            profile.display_name,
-            profile.about,
-            member_id,
         )
-        .fetch_optional(&self.pool)
+        .bind(organization_id)
+        .bind(profile.display_name)
+        .bind(profile.about)
+        .bind(member_id)
+        .fetch_optional(&mut *tx)
         .await?;
 
-        let Some(_) = updated_profile_id else {
-            return Ok(None);
-        };
+        if updated_profile_id.is_none() {
+            return Ok(false);
+        }
 
-        self.find_profile_by_organization_id(organization_id).await
+        sqlx::query("DELETE FROM organization_profile_links WHERE organization_id = $1").bind(organization_id).execute(&mut *tx).await?;
+
+        for link in links {
+            sqlx::query(
+                r#"
+                INSERT INTO organization_profile_links (
+                    organization_id,
+                    label,
+                    url,
+                    position
+                )
+                VALUES ($1, $2, $3, $4)
+                "#,
+            )
+            .bind(organization_id)
+            .bind(link.label)
+            .bind(link.url)
+            .bind(link.position)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+
+        Ok(true)
     }
 
     /// Updates an organization's profile image.
@@ -502,86 +527,6 @@ impl ProfileRepository for PostgresDatabase {
             created_at: image.created_at,
             updated_at: image.updated_at,
         }))
-    }
-
-    /// Updates the profile links associated with an organization.
-    async fn update_profile_links(&self, organization_id: i64, links: Vec<NewLink>) -> Result<Vec<Link>, DatabaseError> {
-        let mut tx = self.pool.begin().await?;
-
-        // Make sure the organization has a profile.
-        // Lock the profile row while replacing its links.
-        let profile_id = sqlx::query_scalar!(
-            r#"
-            SELECT id
-            FROM organization_profiles
-            WHERE organization_id = $1
-            FOR UPDATE
-            "#,
-            organization_id,
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let Some(_) = profile_id else {
-            return Ok(Vec::new());
-        };
-
-        // Remove the existing links.
-        sqlx::query!(
-            r#"
-            DELETE FROM organization_profile_links
-            WHERE organization_id = $1
-            "#,
-            organization_id,
-        )
-        .execute(&mut *tx)
-        .await?;
-
-        // Insert the replacement links.
-        for link in links {
-            sqlx::query!(
-                r#"
-                INSERT INTO organization_profile_links (
-                    organization_id,
-                    label,
-                    url,
-                    position
-                )
-                VALUES ($1, $2, $3, $4)
-                "#,
-                organization_id,
-                link.label,
-                link.url,
-                link.position,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-
-        // Load the resulting links in display order.
-        let links = sqlx::query_as!(
-            Link,
-            r#"
-            SELECT
-                id,
-                organization_id,
-                label,
-                url,
-                position,
-                created_at AS "created_at: DateTime<Utc>",
-                updated_at AS "updated_at: DateTime<Utc>"
-            FROM organization_profile_links
-            WHERE organization_id = $1
-            ORDER BY position ASC
-            "#,
-            organization_id,
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-
-        tx.commit().await?;
-
-        Ok(links)
     }
 }
 

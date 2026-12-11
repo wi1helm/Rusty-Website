@@ -14,6 +14,8 @@ pub struct CachedInvitation {
     pub role: Role,
     pub inviter_id: i64,
     pub code_hash: String,
+    // TODO(AUDIT-014): This plaintext join code and email are retained so managers can view
+    // pending invitations; reduce their exposure or use one-time display/secure delivery.
     #[serde(default)]
     pub code: String,
     pub expires_at: DateTime<Utc>,

@@ -22,16 +22,11 @@ const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 1);
 ///     Redis:
 ///         session:abc123
 ///             -> member_id = 42
-///             -> organization_id = 7
 ///
-/// TODO(security): Right now this struct is serialized to plain JSON before
-/// being stored in Redis. If Redis is ever compromised (backup leak, replica
-/// with weaker access controls, misconfigured exposure, etc.) an attacker
-/// gets member_id/organization_id for free. Worth experimenting with
-/// encrypting the serialized bytes at rest (e.g. AES-GCM with a key from the
-/// app's secret store) so a raw `GET session:<id>` from Redis just returns
-/// ciphertext. Session ID itself can stay a plain lookup key -- it's already
-/// high-entropy and unguessable, it's the *payload* that needs protecting.
+/// Redis readers can see session identifiers in both the key and serialized
+/// value. Encrypting only the payload would not prevent replay of a bearer ID.
+/// TODO(AUDIT-014): Treat Redis access and backups as authentication boundaries;
+/// prioritize ACL, network, and backup controls over payload-only encryption.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     /// Random identifier used to find this session in the session store.
@@ -102,7 +97,6 @@ impl SessionManager {
 
         let session = Session { id: session_id, member_id };
 
-        // TODO(security): look into ways if needed encrypt the data in Redis so no attacked can use / desqrilize data and use.
         let value = serde_json::to_vec(&session)?;
 
         let key = Self::cache_key(&session.id);
@@ -122,8 +116,6 @@ impl SessionManager {
             return Ok(None);
         };
 
-        // TODO(security): decrypt `value` here once at-rest encryption
-        // is added, before handing it to serde_json.
         let session = serde_json::from_slice(&value)?;
 
         Ok(Some(session))

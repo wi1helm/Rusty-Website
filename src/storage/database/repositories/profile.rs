@@ -8,14 +8,13 @@ pub trait ProfileRepository: Send + Sync {
     /// Finds the profile associated with the specified organization.
     async fn find_profile_by_organization_id(&self, organization_id: i64) -> Result<Option<Profile>, DatabaseError>;
 
-    /// Updates the profile associated with an organization.
-    async fn update_profile(&self, organization_id: i64, member_id: i64, profile: UpdateProfile) -> Result<Option<Profile>, DatabaseError>;
+    /// Atomically updates an organization's profile fields and links.
+    ///
+    /// Returns `false` when the profile does not exist.
+    async fn update_profile_with_links(&self, organization_id: i64, member_id: i64, profile: UpdateProfile, links: Vec<NewLink>) -> Result<bool, DatabaseError>;
 
     /// Updates the profile image and returns `None` when the organization profile does not exist.
     async fn update_profile_image(&self, image: NewImage) -> Result<Option<Image>, DatabaseError>;
-
-    /// Replaces the profile links and returns them in display order.
-    async fn update_profile_links(&self, organization_id: i64, links: Vec<NewLink>) -> Result<Vec<Link>, DatabaseError>;
 }
 
 /// Represents the information used to create an organization profile.

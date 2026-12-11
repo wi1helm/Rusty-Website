@@ -28,8 +28,13 @@ pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Curren
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let Some(profile) = profile_service.load_by_organization_id(user.organization.id).await else {
-        return not_found::get_page();
+    let profile = match profile_service.load_by_organization_id(user.organization.id).await {
+        Ok(Some(profile)) => profile,
+        Ok(None) => return not_found::get_page(),
+        Err(error) => {
+            tracing::error!(?error, organization_id = user.organization.id, "failed to load profile editor");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
     };
 
     let graph_json = match serde_json::to_string(&profile.graph) {

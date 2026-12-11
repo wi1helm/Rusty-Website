@@ -218,7 +218,7 @@ mod tests {
         storage::{
             cache::{CacheError, CachedInvitation, InvitationRepository, RateLimitRepository, SessionRepository, invitation_code_hash},
             database::{
-                CreateMemberError, DatabaseError, GraphRepository, Image, Link, Member, MemberCredentials, MemberManagementOutcome, MemberRepository, MemberWithOrganization, NewImage, NewLink, NewMember, NewOrganization, NewPosition, NewPositionConnection, Organization, OrganizationRegistrationError, OrganizationRegistrationRepository, OrganizationRepository, Profile, Role, UpdateProfile,
+                CreateMemberError, DatabaseError, GraphRepository, Image, Member, MemberCredentials, MemberManagementOutcome, MemberRepository, MemberWithOrganization, NewImage, NewLink, NewMember, NewOrganization, NewPosition, NewPositionConnection, Organization, OrganizationRegistrationError, OrganizationRegistrationRepository, OrganizationRepository, Profile, Role, UpdateProfile,
                 repositories::graph::{Position, PositionConnection},
             },
             object::{ObjectStorageError, ProfileImageRepository},
@@ -312,16 +312,12 @@ mod tests {
             Ok(None)
         }
 
-        async fn update_profile(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile) -> Result<Option<Profile>, DatabaseError> {
-            Ok(None)
+        async fn update_profile_with_links(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile, _links: Vec<NewLink>) -> Result<bool, DatabaseError> {
+            Ok(false)
         }
 
         async fn update_profile_image(&self, _image: NewImage) -> Result<Option<Image>, DatabaseError> {
             Ok(None)
-        }
-
-        async fn update_profile_links(&self, _organization_id: i64, _links: Vec<NewLink>) -> Result<Vec<Link>, DatabaseError> {
-            Ok(Vec::new())
         }
     }
 

@@ -143,7 +143,6 @@ pub async fn update(State(graph): State<Arc<dyn GraphRepository>>, CurrentUser(u
             return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidGraph, "The organization graph contains invalid or unsupported data.");
         }
     };
-    //TODO no content reponse isnt tis a ok one? wierd
     match graph.replace_graph_by_organization_id(user.organization.id, positions_input, connections).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {

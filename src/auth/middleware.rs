@@ -1,9 +1,10 @@
 use crate::api::error::{ApiErrorCode, api_error};
+use crate::auth::cookie::expire_session_cookie;
 use crate::auth::session::SessionError;
 use crate::auth::session::SessionManager;
 use crate::auth::{AssociatedOrganization, AuthenticatedUser};
 use crate::storage::database::MemberRepository;
-use crate::{Context, api};
+use crate::{Context, api, config::CookieConfig};
 use axum::{
     Router,
     extract::{FromRef, Request, State},
@@ -19,11 +20,12 @@ use std::sync::Arc;
 pub struct AuthState {
     members: Arc<dyn MemberRepository>,
     session_manager: Arc<SessionManager>,
+    cookies: CookieConfig,
 }
 
 impl FromRef<Context> for AuthState {
     fn from_ref(context: &Context) -> Self {
-        Self { members: context.member_repository.clone(), session_manager: context.session_manager.clone() }
+        Self { members: context.member_repository.clone(), session_manager: context.session_manager.clone(), cookies: context.cookies.clone() }
     }
 }
 
@@ -57,20 +59,6 @@ pub(crate) fn session_required(router: Router<Context>, context: &Context) -> Ro
 /// Note: this middleware should only be applied to session-required routes.
 pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut request: Request, next: Next) -> Response {
     let is_api_request = request.extensions().get::<api::ApiRequest>().is_some();
-    //TODO(security): Consider clearing the session cookie when the session is
-    // missing or invalid. This avoids repeatedly sending a stale session ID.
-    // This will require returning a response with an updated CookieJar rather
-    // than only returning a Redirect.
-    //
-    //TODO(security): Consider whether an expired/invalid session should be
-    // distinguishable from a missing session cookie for logging/metrics.
-    // The user-facing response should remain the same so we don't reveal
-    // unnecessary authentication details.
-    //
-    //TODO: Consider adding explicit logging/metrics for authentication
-    // failures once application observability is in place. In particular,
-    // distinguish missing sessions from cache failures and serialization
-    // failures.
 
     // The session cookie contains the ID of the server-side session.
     //
@@ -110,7 +98,8 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // This is not a server error. From the application's perspective,
         // the request simply isn't authenticated anymore.
         Ok(None) => {
-            return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+            return expire_session_cookie(response, &state.cookies);
         }
 
         // The session store itself could not be accessed.
@@ -165,9 +154,12 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // of their organization being deleted. The session is therefore stale
         // and cannot be used to construct an authenticated request context.
         Ok(None) => {
-            //TODO remove stale cookie and stale Redis value as this session id is invalid
             tracing::warn!(member_id = session.member_id, "authenticated session references a missing member");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            if let Err(error) = state.session_manager.delete(&session.id).await {
+                tracing::warn!(?error, member_id = session.member_id, "failed to delete stale session");
+            }
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+            return expire_session_cookie(response, &state.cookies);
         }
 
         // The database lookup failed, so we cannot determine whether the
@@ -221,22 +213,27 @@ mod tests {
         middleware,
         routing::get,
     };
-    use std::time::Duration;
+    use std::{collections::HashMap, sync::Mutex, time::Duration};
     use tower::ServiceExt;
 
-    struct EmptyCache;
+    #[derive(Default)]
+    struct MemoryCache {
+        sessions: Mutex<HashMap<String, Vec<u8>>>,
+    }
 
     #[async_trait]
-    impl SessionRepository for EmptyCache {
-        async fn get_session(&self, _key: &str) -> Result<Option<Vec<u8>>, CacheError> {
-            Ok(None)
+    impl SessionRepository for MemoryCache {
+        async fn get_session(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+            Ok(self.sessions.lock().unwrap().get(key).cloned())
         }
 
-        async fn store_session(&self, _key: &str, _value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+        async fn store_session(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+            self.sessions.lock().unwrap().insert(key.to_owned(), value.to_vec());
             Ok(())
         }
 
-        async fn delete_session(&self, _key: &str) -> Result<(), CacheError> {
+        async fn delete_session(&self, key: &str) -> Result<(), CacheError> {
+            self.sessions.lock().unwrap().remove(key);
             Ok(())
         }
     }
@@ -270,12 +267,14 @@ mod tests {
         }
     }
 
-    fn session_router() -> Router {
-        let state = AuthState { members: Arc::new(EmptyMembers), session_manager: Arc::new(SessionManager::new(Arc::new(EmptyCache))) };
-
+    fn session_router(state: AuthState) -> Router {
         let api_router = Router::new().route("/api/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state.clone(), require_session)).layer(middleware::from_fn(crate::api::mark_as_api_request));
 
         Router::new().route("/private", get(|| async { StatusCode::NO_CONTENT })).layer(middleware::from_fn_with_state(state, require_session)).merge(api_router)
+    }
+
+    fn auth_state(cache: Arc<MemoryCache>) -> AuthState {
+        AuthState { members: Arc::new(EmptyMembers), session_manager: Arc::new(SessionManager::new(cache)), cookies: CookieConfig { secure: false, http_only: true, same_site: crate::config::CookieSameSite::Lax } }
     }
 
     async fn request_private(cookie: Option<&str>) -> Response {
@@ -283,12 +282,16 @@ mod tests {
     }
 
     async fn request_private_path(path: &str, cookie: Option<&str>) -> Response {
+        request_private_path_with_state(path, cookie, auth_state(Arc::new(MemoryCache::default()))).await
+    }
+
+    async fn request_private_path_with_state(path: &str, cookie: Option<&str>, state: AuthState) -> Response {
         let mut request = Request::builder().uri(path);
         if let Some(cookie) = cookie {
             request = request.header(header::COOKIE, cookie);
         }
 
-        session_router().oneshot(request.body(Body::empty()).unwrap()).await.unwrap()
+        session_router(state).oneshot(request.body(Body::empty()).unwrap()).await.unwrap()
     }
 
     #[tokio::test]
@@ -305,6 +308,22 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers()[header::LOCATION], "/login");
+        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+    }
+
+    #[tokio::test]
+    async fn deleted_member_session_is_removed_and_cookie_is_expired() {
+        let cache = Arc::new(MemoryCache::default());
+        let session_manager = Arc::new(SessionManager::new(cache.clone()));
+        let session = session_manager.create(42).await.unwrap();
+        let state = AuthState { members: Arc::new(EmptyMembers), session_manager, cookies: CookieConfig { secure: false, http_only: true, same_site: crate::config::CookieSameSite::Lax } };
+
+        let response = request_private_path_with_state("/private", Some(&format!("session={}", session.id)), state).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/login");
+        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+        assert!(!cache.sessions.lock().unwrap().contains_key(&format!("session:{}", session.id)));
     }
 
     #[tokio::test]

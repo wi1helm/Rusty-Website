@@ -19,8 +19,13 @@ pub struct ProfileViewTemplate {
 }
 
 pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Path(slug): Path<String>) -> Response {
-    let Some(profile) = profile_service.load_by_slug(&slug).await else {
-        return not_found::get_page();
+    let profile = match profile_service.load_by_slug(&slug).await {
+        Ok(Some(profile)) => profile,
+        Ok(None) => return not_found::get_page(),
+        Err(error) => {
+            tracing::error!(?error, slug, "failed to load public profile");
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
     };
     if profile.organization.slug != slug {
         return Redirect::permanent(&format!("/{}", profile.organization.slug)).into_response();
