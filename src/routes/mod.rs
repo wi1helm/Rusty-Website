@@ -5,6 +5,7 @@
 //! navigates to directly) with the `/api/*` routes (form submission
 //! targets that perform actions like registration/login/join), and serves static assets.
 
+use crate::routes::root::home;
 use crate::{Context, api, services::rate_limiter::EndpointIpPolicy};
 use axum::{Router, middleware, response::Response, routing::get};
 use tower_http::services::{ServeDir, ServeFile};
@@ -14,6 +15,7 @@ pub(crate) mod errors;
 mod images;
 mod organizations;
 pub(crate) mod profile;
+pub mod root;
 mod workspace;
 
 const API_PATH: &str = "/api";
@@ -32,6 +34,7 @@ pub(crate) fn is_reserved_organization_slug(slug: &str) -> bool {
 /// from this root state through `FromRef`.
 pub fn router(context: Context) -> Router {
     Router::new()
+        .route("/", get(home::get_page))
         .merge(auth::router())
         .merge(organizations::router(context.clone()))
         .merge(profile::router(context.clone()))

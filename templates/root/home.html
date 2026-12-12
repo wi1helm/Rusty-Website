@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }}{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/home.css">
+{% endblock %}
+
+{% block content %}
+<main class="home">
+    <header class="home-header">
+        <span class="home-eyebrow">A more focused search</span>
+        <h1>Find your next opportunity.</h1>
+        <p>Set your starting point, choose what matters, and shape your search.</p>
+    </header>
+
+    <ol class="search-progress" aria-label="Search setup progress">
+        <li class="is-current" data-progress-step="1" aria-current="step">
+            <span>01</span><span class="progress-label">Starting point</span>
+        </li>
+        <li data-progress-step="2">
+            <span>02</span><span class="progress-label">What to find</span>
+        </li>
+        <li data-progress-step="3">
+            <span>03</span><span class="progress-label">Search range</span>
+        </li>
+    </ol>
+
+    <form class="search-flow" id="search-form">
+        <section class="search-stage" id="stage-address" data-stage="1" aria-labelledby="address-title">
+            <div class="stage-card">
+                <div class="stage-kicker"><span>01</span> Starting point</div>
+                <h2 id="address-title">Where should we begin?</h2>
+                <p class="stage-description">Choose an address to anchor your search.</p>
+                <label for="starting-address">Street address</label>
+                <input
+                        id="starting-address"
+                        name="address"
+                        type="text"
+                        autocomplete="street-address"
+                        placeholder="Street address, city"
+                        required
+                >
+                <div class="stage-actions stage-actions-end">
+                    <button class="flow-button flow-button-primary" type="button" data-next="2">
+                        Continue <span aria-hidden="true">→</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="search-stage" id="stage-keyword" data-stage="2" aria-labelledby="keyword-title">
+            <div class="stage-card">
+                <div class="stage-kicker"><span>02</span> What to find</div>
+                <h2 id="keyword-title">What are you looking for?</h2>
+                <p class="stage-description">Add a keyword to give your search direction.</p>
+                <label for="search-keyword">Keyword</label>
+                <input
+                        id="search-keyword"
+                        name="keyword"
+                        type="search"
+                        placeholder="e.g. product designer"
+                        required
+                >
+                <div class="stage-actions">
+                    <button class="flow-button flow-button-secondary" type="button" data-previous="1">
+                        <span aria-hidden="true">←</span> Back
+                    </button>
+                    <button class="flow-button flow-button-primary" type="button" data-next="3">
+                        Continue <span aria-hidden="true">→</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="search-stage" id="stage-depth" data-stage="3" aria-labelledby="depth-title">
+            <div class="stage-card">
+                <div class="stage-kicker"><span>03</span> Search range</div>
+                <h2 id="depth-title">How deep should we look?</h2>
+                <p class="stage-description">Set the reach of your search. You can adjust this later.</p>
+                <div class="depth-heading">
+                    <label for="search-depth">Search depth</label>
+                    <output id="depth-value" for="search-depth">50%</output>
+                </div>
+                <input id="search-depth" name="depth" type="range" min="0" max="100" value="50">
+                <div class="depth-scale" aria-hidden="true"><span>Nearby</span><span>Further out</span></div>
+                <div class="stage-actions">
+                    <button class="flow-button flow-button-secondary" type="button" data-previous="2">
+                        <span aria-hidden="true">←</span> Back
+                    </button>
+                    <button class="flow-button flow-button-primary" type="submit">
+                        Build my workmap <span aria-hidden="true">→</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+    </form>
+
+    <section class="workmap-section" id="workmap-section" aria-labelledby="workmap-title" hidden>
+        <div class="workmap-heading">
+            <span class="home-eyebrow">Your search canvas</span>
+            <h2 id="workmap-title">Your workmap is taking shape</h2>
+            <p>This is an empty visual preview. Search results will appear here when search is connected.</p>
+        </div>
+        <div class="workmap-frame" id="workmap-preview">
+            <svg class="workmap-drawing" viewBox="0 0 720 440" role="img" aria-label="An empty workmap preview being drawn">
+                <path class="map-stroke map-stroke-primary" d="M52 345 C116 310 134 272 205 268 S296 306 348 260 423 203 479 218 563 199 668 137" />
+                <path class="map-stroke map-stroke-secondary" d="M82 87 C144 129 184 167 236 163 S317 128 375 166 457 239 508 274 589 310 649 355" />
+                <path class="map-stroke map-stroke-tertiary" d="M148 394 C179 334 198 308 238 270 S286 214 281 168 292 100 330 45" />
+                <path class="map-stroke map-stroke-primary" d="M375 399 C358 350 370 318 408 284 S472 235 472 185 492 106 544 54" />
+                <path class="map-stroke map-stroke-secondary" d="M43 213 C111 199 161 204 205 230 S282 291 327 312 395 334 451 319 555 270 686 279" />
+                <path class="map-stroke map-stroke-tertiary" d="M99 35 C112 87 132 122 174 145 S241 183 261 219 281 282 267 336 250 380 234 412" />
+            </svg>
+            <span class="map-caption" aria-hidden="true"><span></span> Workmap preview</span>
+        </div>
+        <p class="workmap-status" id="workmap-status" role="status" aria-live="polite">Drawing your empty workmap preview…</p>
+    </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="/assets/js/home.js" defer></script>
+{% endblock %}
+
+{% block footer %}
+<footer>
+    <p>© {{ year }} {{ app_name }} · <a href="/organization">Organization</a> · <a href="/dashboard">Dashboard</a></p>
+</footer>
+{% endblock %}

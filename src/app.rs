@@ -239,7 +239,7 @@ mod tests {
         },
         time::{Duration, Instant},
     };
-    use tower::ServiceExt;
+use tower::ServiceExt;
 
     #[derive(Default)]
     struct FakeDependencies {

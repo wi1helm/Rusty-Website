@@ -1,0 +1,445 @@
+.home {
+    width: min(100%, 1120px);
+    flex: 1;
+    margin: 0 auto;
+    padding: 3.5rem 1.5rem 2rem;
+
+    display: flex;
+    flex-direction: column;
+}
+
+.home-header,
+.workmap-heading {
+    text-align: center;
+}
+
+.home-eyebrow {
+    color: var(--primary);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+}
+
+.home-header h1 {
+    margin: 0.65rem 0 0;
+    font-size: clamp(2.4rem, 5vw, 4rem);
+    letter-spacing: -0.055em;
+    line-height: 1.08;
+}
+
+.home-header p,
+.workmap-heading p {
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1.6;
+}
+
+.search-progress {
+    position: relative;
+    isolation: isolate;
+    width: min(100%, 700px);
+    margin: 2.5rem auto 0;
+    padding: 0;
+
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+
+    list-style: none;
+}
+
+.search-progress::before {
+    position: absolute;
+    z-index: -1;
+    top: 17px;
+    right: 16.5%;
+    left: 16.5%;
+    height: 1px;
+    background: var(--border);
+    content: "";
+}
+
+.search-progress li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55rem;
+
+    color: var(--muted);
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.search-progress li > span:first-child {
+    width: 2.2rem;
+    height: 2.2rem;
+
+    display: grid;
+    place-items: center;
+
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--background);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.search-progress li.is-current,
+.search-progress li.is-complete {
+    color: var(--text);
+}
+
+.search-progress li.is-current > span:first-child,
+.search-progress li.is-complete > span:first-child {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: white;
+}
+
+.search-flow {
+    width: 100%;
+}
+
+.search-stage {
+    min-height: min(72svh, 700px);
+    padding: 2rem 0;
+
+    display: grid;
+    place-items: center;
+    scroll-margin-top: 2rem;
+}
+
+.stage-card {
+    width: min(100%, 680px);
+    padding: clamp(1.5rem, 5vw, 3.5rem);
+
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: 0 24px 70px rgb(22 40 70 / 7%);
+}
+
+.stage-kicker {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.stage-kicker span {
+    color: var(--primary);
+}
+
+.stage-card h2 {
+    margin: 1.25rem 0 0;
+    font-size: clamp(1.7rem, 3vw, 2.2rem);
+    letter-spacing: -0.04em;
+}
+
+.stage-description {
+    margin: 0.65rem 0 2rem;
+    color: var(--muted);
+    line-height: 1.6;
+}
+
+.stage-card label {
+    display: block;
+    margin-bottom: 0.55rem;
+    font-size: 0.9rem;
+    font-weight: 650;
+}
+
+.stage-card input:not([type="range"]) {
+    width: 100%;
+    min-height: 3.25rem;
+    padding: 0.8rem 1rem;
+
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+
+.stage-card input:not([type="range"]):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.depth-heading,
+.depth-scale {
+    display: flex;
+    justify-content: space-between;
+}
+
+.depth-heading {
+    align-items: baseline;
+}
+
+.depth-heading label {
+    margin: 0;
+}
+
+.depth-heading output,
+.depth-scale {
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+
+.depth-heading output {
+    color: var(--primary);
+    font-weight: 700;
+}
+
+.stage-card input[type="range"] {
+    width: 100%;
+    margin: 1.1rem 0 0;
+    accent-color: var(--primary);
+}
+
+.depth-scale {
+    margin-top: 0.4rem;
+}
+
+.stage-actions {
+    margin-top: 2.25rem;
+
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.stage-actions-end {
+    justify-content: flex-end;
+}
+
+.flow-button {
+    min-height: 2.9rem;
+    padding: 0.7rem 1.2rem;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.92rem;
+    font-weight: 650;
+    transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.flow-button:hover {
+    transform: translateY(-1px);
+}
+
+.flow-button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+}
+
+.flow-button-primary {
+    background: var(--primary);
+    color: white;
+}
+
+.flow-button-primary:hover {
+    filter: brightness(0.92);
+}
+
+.flow-button-secondary {
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.flow-button-secondary:hover {
+    border-color: var(--primary);
+}
+
+.workmap-section {
+    width: min(100%, 920px);
+    margin: 2rem auto 4rem;
+    scroll-margin-top: 2rem;
+}
+
+.workmap-section.is-visible {
+    animation: preview-appear 600ms ease both;
+}
+
+.workmap-heading h2 {
+    margin: 0.65rem 0 0;
+    font-size: clamp(1.8rem, 4vw, 2.7rem);
+    letter-spacing: -0.045em;
+}
+
+.workmap-heading p {
+    max-width: 580px;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+.workmap-frame {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    margin-top: 2rem;
+
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background-color: #fbfcfe;
+    background-image:
+        linear-gradient(to right, rgb(145 163 186 / 13%) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(145 163 186 / 13%) 1px, transparent 1px);
+    background-size: 34px 34px;
+    box-shadow: 0 24px 70px rgb(22 40 70 / 7%);
+}
+
+.workmap-drawing {
+    width: 100%;
+    height: 100%;
+}
+
+.map-stroke {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 3;
+    vector-effect: non-scaling-stroke;
+}
+
+.map-stroke-primary {
+    stroke: var(--primary);
+}
+
+.map-stroke-secondary {
+    stroke: #70a5bb;
+}
+
+.map-stroke-tertiary {
+    stroke: #b2c4d2;
+}
+
+.workmap-frame.is-building .map-stroke {
+    animation: draw-route 1.4s cubic-bezier(0.3, 0, 0.2, 1) both;
+    animation-delay: var(--draw-delay, 0s);
+}
+
+.map-caption {
+    position: absolute;
+    right: 1rem;
+    bottom: 1rem;
+    padding: 0.55rem 0.8rem;
+
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 92%);
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.map-caption > span {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--primary);
+}
+
+.workmap-status {
+    min-height: 1.5rem;
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+@keyframes draw-route {
+    from {
+        opacity: 0.25;
+        stroke-dashoffset: var(--path-length);
+    }
+
+    to {
+        opacity: 1;
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes preview-appear {
+    from {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 560px) {
+    .home {
+        padding: 2.5rem 1rem 1.5rem;
+    }
+
+    .home-header p {
+        font-size: 0.98rem;
+    }
+
+    .search-progress {
+        margin-top: 2rem;
+    }
+
+    .search-progress li {
+        font-size: 0.72rem;
+    }
+
+    .search-stage {
+        min-height: 68svh;
+        padding: 1.5rem 0;
+    }
+
+    .stage-card {
+        border-radius: 16px;
+    }
+
+    .stage-actions {
+        margin-top: 1.75rem;
+    }
+
+    .flow-button {
+        padding: 0.65rem 0.85rem;
+        font-size: 0.85rem;
+    }
+
+    .workmap-frame {
+        aspect-ratio: 1 / 1;
+        border-radius: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .flow-button {
+        transition: none;
+    }
+
+    .workmap-section.is-visible,
+    .workmap-frame.is-building .map-stroke {
+        animation-duration: 0.01ms;
+        animation-delay: 0ms;
+    }
+}
