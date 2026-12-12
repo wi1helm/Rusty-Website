@@ -1,4 +1,4 @@
-# Jobbkartan – vision och grundidé
+# Jobbkartan – vision och grundmodell
 
 ## 1. Syfte
 
@@ -54,9 +54,80 @@ möjligheten att förstå förbindelser framför exakta avstånd.
 
 Det är dock bara en inspirationskälla, inte ett bestämt designbeslut.
 
-## 4. Tillgänglighet och beräkning
+## 4. Grundmodell – från adress till karta
 
-Systemet kan behöva ta hänsyn till flera faktorer, exempelvis:
+Den första tekniska modellen är avsiktligt enkel.
+
+Systemet ska kunna ta emot en startadress och ett antal destinationsadresser. Dessa omvandlas till geografiska punkter.
+Därefter beräknas relationen mellan startpunkten och respektive destination.
+
+Grundflödet:
+
+1. Användaren anger en startadress.
+2. Användaren anger eller väljer ett antal destinationsadresser.
+3. Adresserna omvandlas till geografiska koordinater genom geokodning.
+4. Systemet beräknar avstånd eller andra värden mellan startpunkten och destinationerna.
+5. Resultatet skickas tillbaka som data.
+6. Kartan tar emot resultatet och visualiserar det.
+
+**Grundprincipen är att backend beräknar och frontend visualiserar.**
+
+Det är värdena som beräknas mellan platserna som ska ligga till grund för kartans visualisering.
+
+Den första modellen behöver inte vara den slutliga modellen. Beräkningen ska kunna utvecklas när vi börjar undersöka
+faktisk tillgänglighet, restider och transportmöjligheter.
+
+## 5. Första utvecklingsmålet – lokal adressökning
+
+Det första konkreta målet är att kunna skriva in en adress och få förslag medan man skriver.
+
+Exempel:
+
+- Användaren börjar skriva en adress.
+- Systemet söker efter matchande adresser.
+- Förslag visas i en autocomplete-lista.
+- Användaren väljer en adress.
+- Den valda adressen kan senare geokodas till koordinater.
+
+Detta blir den första fungerande delen av Jobbkartan.
+
+Ambitionen är att så mycket som möjligt ska fungera lokalt på den egna datorn:
+
+- Adressökning.
+- Adressdata.
+- Geokodning.
+- Avståndsberäkning.
+- Backend och databehandling.
+
+Externa tjänster kan undersökas om det behövs, men lokal drift är en önskad utgångspunkt.
+
+## 6. Teknik och ansvar
+
+Projektet byggs i Rust.
+
+Den tänkta ansvarsfördelningen är:
+
+**Backend (Rust)**
+
+- Tar emot sökningar.
+- Hanterar adressökning och autocomplete.
+- Omvandlar adresser till koordinater.
+- Beräknar avstånd och andra värden.
+- Returnerar resultat som data.
+
+**Frontend**
+
+- Tar emot resultatet.
+- Visar adressförslag.
+- Låter användaren välja startpunkt och destinationer.
+- Visualiserar resultatet.
+
+Frontend ska inte behöva känna till hur beräkningarna görs. Den ska kunna presentera den data som backend skickar
+tillbaka.
+
+## 7. Tillgänglighet och framtida beräkning
+
+Systemet kan senare behöva ta hänsyn till flera faktorer, exempelvis:
 
 - Restid.
 - Förbindelser och möjliga rutter.
@@ -71,22 +142,9 @@ egenskaper, men användaren ska inte behöva acceptera systemets värdering av v
 
 Olika människor har olika förutsättningar och preferenser.
 
-Det kan därför finnas en gemensam beräkningsgrund men flera sätt att väga faktorerna och visualisera resultatet.
+Det kan därför finnas en gemensam beräkningsgrund men flera sätt att väga faktorerna och visualisera resultaten.
 
-## 5. Möjliga visualiseringsprinciper
-
-Vi är öppna för flera olika lösningar:
-
-- Geografisk riktning kombinerad med förändrad skala.
-- Ett nätverk av arbetsmöjligheter.
-- Områden och zoner i stället för enskilda nålar.
-- En karta där placeringen förändras när användarens prioriteringar ändras.
-- En kombination av geografisk orientering och ett tillgänglighetsbaserat möjlighetsrum.
-
-Det kan också vara intressant att kombinera flera visuella egenskaper, så att exempelvis riktning, tillgänglighet och
-andra faktorer kan förstås samtidigt.
-
-## 6. Öppna frågor – ännu inte beslutade
+## 8. Öppna frågor – ännu inte beslutade
 
 Vi har ännu inte bestämt:
 
@@ -96,13 +154,14 @@ Vi har ännu inte bestämt:
 - Vilka faktorer som ska påverka beräkningen.
 - Hur faktorerna ska viktas.
 - Vilka faktorer användaren ska kunna påverka.
-- Om och hur faktorerna ska visas för användaren.
+- Hur faktorerna ska visas för användaren.
+- Vilka adressdata och geokodningslösningar som ska användas.
 - Hur transportdata ska hämtas och uppdateras.
-- Hur osäkra eller saknade transportdata ska hanteras.
+- Hur osäkra eller saknade data ska hanteras.
 
 Det är viktigt att dessa frågor förblir öppna tills vi har utforskat konceptet och testat olika lösningar.
 
-## 7. Grundprincip
+## 9. Grundprincip
 
 Jobbkartan ska inte bara hjälpa användaren att hitta jobb på platser som hen redan betraktar som möjliga.
 
