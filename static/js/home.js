@@ -1,121 +1,104 @@
-const searchForm = document.querySelector("#search-form");
+import {mountGlobe} from "./globe/index.js";
 
-if (searchForm) {
-    const stages = [...document.querySelectorAll(".search-stage")];
-    const progressSteps = [...document.querySelectorAll("[data-progress-step]")];
-    const addressField = document.querySelector("#starting-address");
-    const keywordField = document.querySelector("#search-keyword");
-    const depthField = document.querySelector("#search-depth");
-    const depthValue = document.querySelector("#depth-value");
-    const workmapSection = document.querySelector("#workmap-section");
-    const workmapPreview = document.querySelector("#workmap-preview");
-    const workmapStatus = document.querySelector("#workmap-status");
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const elements = {
+    globe: document.querySelector("#home-globe"),
+    globeStatus: document.querySelector("#globe-status"),
+    continueButton: document.querySelector("#continue-button"),
+    keywordStage: document.querySelector("#keyword-stage"),
+    keywordForm: document.querySelector("#keyword-search-form"),
+    keywordInput: document.querySelector("#search-keywords"),
+    backButton: document.querySelector("#back-to-area"),
+    resultsStage: document.querySelector("#results-stage"),
+    resultsHeading: document.querySelector("#workmap-title"),
+    resultsSummary: document.querySelector("#results-summary"),
+    progressSteps: [...document.querySelectorAll("[data-search-step]")],
+};
 
-    function scrollTo(element) {
-        element.scrollIntoView({
-            behavior: reducedMotion.matches ? "auto" : "smooth",
-            block: "center",
-        });
+const stepOrder = ["area", "keywords", "results"];
+const scrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
+
+function setCurrentStep(step) {
+    const currentIndex = stepOrder.indexOf(step);
+
+    for (const item of elements.progressSteps) {
+        const index = stepOrder.indexOf(item.dataset.searchStep);
+        const isCurrent = index === currentIndex;
+        item.classList.toggle("is-current", isCurrent);
+        item.classList.toggle("is-complete", index < currentIndex);
+
+        if (isCurrent) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+    }
+}
+
+function scrollTo(element) {
+    element.scrollIntoView({behavior: scrollBehavior, block: "start"});
+}
+
+function setAreaStatus(hasArea) {
+    elements.continueButton.disabled = !hasArea;
+    elements.globeStatus.textContent = hasArea
+        ? "Area selected. Continue to add keywords."
+        : "Draw and close an area to continue.";
+    elements.globeStatus.dataset.state = hasArea ? "selected" : "ready";
+}
+
+elements.continueButton.addEventListener("click", () => {
+    elements.keywordStage.hidden = false;
+    setCurrentStep("keywords");
+    scrollTo(elements.keywordStage);
+    elements.keywordInput.focus({preventScroll: true});
+});
+
+elements.backButton.addEventListener("click", () => {
+    setCurrentStep("area");
+    scrollTo(document.querySelector("#area-stage"));
+});
+
+elements.keywordInput.addEventListener("input", () => {
+    elements.keywordInput.setCustomValidity("");
+});
+
+elements.keywordForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const keywords = elements.keywordInput.value.trim();
+    elements.keywordInput.setCustomValidity(keywords ? "" : "Enter a job title or keyword.");
+
+    if (!keywords) {
+        elements.keywordInput.reportValidity();
+        return;
     }
 
-    function setCurrentStep(stepNumber) {
-        progressSteps.forEach((step) => {
-            const stepValue = Number(step.dataset.progressStep);
-            step.classList.toggle("is-current", stepValue === stepNumber);
-            step.classList.toggle("is-complete", stepValue < stepNumber);
+    elements.keywordInput.value = keywords;
+    elements.resultsSummary.textContent = `Preview for “${keywords}”. The map and organization profiles are sample content only; search is not connected yet.`;
+    elements.resultsStage.hidden = false;
+    elements.resultsStage.classList.add("is-visible");
+    setCurrentStep("results");
+    scrollTo(elements.resultsStage);
+    elements.resultsHeading.focus({preventScroll: true});
+});
 
-            if (stepValue === stepNumber) {
-                step.setAttribute("aria-current", "step");
-            } else {
-                step.removeAttribute("aria-current");
-            }
-        });
-    }
+try {
+    const globe = await mountGlobe(elements.globe, {
+        drawing: true,
+        onAreaChange: area => setAreaStatus(Boolean(area)),
+    });
 
-    function validateField(field, label) {
-        field.setCustomValidity("");
+    const setReadyStatus = () => setAreaStatus(Boolean(globe.getArea()));
+    if (globe.map.loaded()) setReadyStatus();
+    else globe.map.once("load", setReadyStatus);
 
-        if (!field.value.trim()) {
-            field.setCustomValidity(`Please enter ${label}.`);
-            field.reportValidity();
-            return false;
+    globe.map.on("error", () => {
+        if (elements.globeStatus.dataset.state !== "ready"
+            && elements.globeStatus.dataset.state !== "selected") {
+            elements.globeStatus.textContent = "The globe could not be loaded. Please try reloading the page.";
+            elements.globeStatus.dataset.state = "error";
         }
-
-        return true;
-    }
-
-    function advanceTo(stepNumber) {
-        const stage = stages.find((item) => Number(item.dataset.stage) === stepNumber);
-        setCurrentStep(stepNumber);
-        scrollTo(stage);
-    }
-
-    [addressField, keywordField].forEach((field) => {
-        field.addEventListener("input", () => field.setCustomValidity(""));
     });
-
-    document.querySelectorAll("[data-next]").forEach((button) => {
-        button.addEventListener("click", () => {
-            const currentStage = Number(button.closest("[data-stage]").dataset.stage);
-            const field = currentStage === 1 ? addressField : keywordField;
-            const label = currentStage === 1 ? "your starting address" : "a keyword";
-
-            if (validateField(field, label)) {
-                advanceTo(Number(button.dataset.next));
-            }
-        });
-    });
-
-    document.querySelectorAll("[data-previous]").forEach((button) => {
-        button.addEventListener("click", () => advanceTo(Number(button.dataset.previous)));
-    });
-
-    depthField.addEventListener("input", () => {
-        depthValue.textContent = `${depthField.value}%`;
-    });
-
-    searchForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-
-        if (!validateField(addressField, "your starting address")) {
-            advanceTo(1);
-            return;
-        }
-
-        if (!validateField(keywordField, "a keyword")) {
-            advanceTo(2);
-            return;
-        }
-
-        setCurrentStep(3);
-        workmapSection.hidden = false;
-        workmapSection.classList.add("is-visible");
-        workmapPreview.classList.remove("is-building");
-
-        const paths = [...workmapPreview.querySelectorAll(".map-stroke")];
-        paths.forEach((path, index) => {
-            const length = path.getTotalLength();
-            path.style.strokeDasharray = `${length}`;
-            path.style.strokeDashoffset = `${length}`;
-            path.style.setProperty("--path-length", length);
-            path.style.setProperty("--draw-delay", `${index * 0.16}s`);
-        });
-
-        workmapStatus.textContent = "Drawing your empty workmap preview…";
-        scrollTo(workmapSection);
-
-        window.requestAnimationFrame(() => {
-            workmapPreview.classList.add("is-building");
-
-            if (reducedMotion.matches) {
-                workmapStatus.textContent = "Empty preview ready. No search results have been loaded.";
-                return;
-            }
-
-            window.setTimeout(() => {
-                workmapStatus.textContent = "Empty preview ready. No search results have been loaded.";
-            }, 2400);
-        });
-    });
+} catch (error) {
+    console.error("Could not initialize the globe", error);
+    elements.globeStatus.textContent = "The globe could not be loaded. Please try reloading the page.";
+    elements.globeStatus.dataset.state = "error";
 }

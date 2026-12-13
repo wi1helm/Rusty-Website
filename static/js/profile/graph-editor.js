@@ -7,18 +7,13 @@ import {
 
 import { renderGraph } from "../shared/graph/graph-renderer.js";
 import { createClientId } from "../shared/helpers.js";
-
-
-/*
- * Configuration
- */
-
-const POSITION_STATUSES = [
-    "open",
-    "closed",
-    "archived",
-    "filled"
-];
+import { mountGlobe } from "../globe/index.js";
+import {
+    createStatusDrafts,
+    POSITION_STATUSES,
+    saveInformationDraft,
+    statusInformationForSave
+} from "./position-status-drafts.js";
 
 
 /*
@@ -47,6 +42,18 @@ export function initGraph(state) {
         ),
         form: document.querySelector(
             "#position-form"
+        ),
+        formError: document.querySelector(
+            "#position-form-error"
+        ),
+        locationPanel: document.querySelector(
+            "#position-location-panel"
+        ),
+        locationMap: document.querySelector(
+            "#position-location-map"
+        ),
+        locationStatus: document.querySelector(
+            "#position-location-status"
         )
     };
 
@@ -61,6 +68,10 @@ export function initGraph(state) {
         !elements.dialog ||
         !elements.dialogTitle ||
         !elements.form ||
+        !elements.formError ||
+        !elements.locationPanel ||
+        !elements.locationMap ||
+        !elements.locationStatus ||
         !elements.statusSelect
     ) {
         console.warn("Could not initialize organization graph.");
@@ -73,6 +84,11 @@ export function initGraph(state) {
 
         editingPosition: null,
         statusDrafts: {},
+        dirtyStatusDrafts: new Set(),
+        locationArea: null,
+        locationGlobe: null,
+        locationGlobePromise: null,
+        locationMountGeneration: 0,
 
         connecting: false,
         connectionSource: null
@@ -85,6 +101,7 @@ export function initGraph(state) {
     bindPositionSelection(editor);
     bindStatusSelection(editor);
     bindPositionForm(editor);
+    bindLocationGlobe(editor);
 }
 
 
@@ -129,6 +146,8 @@ function bindAddPosition(editor) {
 
         editor.editingPosition = null;
         editor.statusDrafts = {};
+        editor.dirtyStatusDrafts = new Set();
+        editor.locationArea = null;
 
         openNewPositionDialog(
             elements.form,
@@ -136,6 +155,7 @@ function bindAddPosition(editor) {
             elements.dialogTitle,
             elements.statusSelect
         );
+        editor.showLocationGlobe();
     });
 }
 
@@ -377,7 +397,9 @@ function openPositionEditor(editor, position) {
     const { elements } = editor;
 
     editor.editingPosition = position;
-    editor.statusDrafts = {};
+    editor.statusDrafts = createStatusDrafts(position?.statuses);
+    editor.dirtyStatusDrafts = new Set();
+    editor.locationArea = editor.statusDrafts.open?.location ?? null;
 
     openEditPositionDialog(
         position,
@@ -387,6 +409,62 @@ function openPositionEditor(editor, position) {
         elements.statusSelect,
         editor.statusDrafts
     );
+
+    if (elements.statusSelect.value === "open") {
+        editor.showLocationGlobe();
+    }
+}
+
+
+function bindLocationGlobe(editor) {
+    const { dialog, locationMap, locationStatus } = editor.elements;
+    editor.showLocationGlobe = showLocationGlobe;
+
+    dialog.addEventListener("close", () => {
+        if (editor.locationGlobe) {
+            editor.locationArea = editor.locationGlobe.getArea();
+            editor.locationGlobe.destroy();
+            editor.locationGlobe = null;
+        }
+
+        editor.locationMountGeneration += 1;
+        editor.locationGlobePromise = null;
+        locationStatus.hidden = true;
+    });
+
+    async function showLocationGlobe() {
+        if (editor.locationGlobe) {
+            requestAnimationFrame(() => editor.locationGlobe?.map.resize());
+            return;
+        }
+        if (editor.locationGlobePromise) return;
+
+        locationStatus.hidden = true;
+        const generation = editor.locationMountGeneration;
+        const promise = mountGlobe(locationMap, {area: editor.locationArea, drawing: true});
+        editor.locationGlobePromise = promise;
+
+        try {
+            const globe = await promise;
+            if (generation !== editor.locationMountGeneration || !dialog.open) {
+                globe.destroy();
+                return;
+            }
+
+            editor.locationGlobe = globe;
+            requestAnimationFrame(() => {
+                if (editor.locationGlobe === globe) globe.map.resize();
+            });
+        } catch (error) {
+            console.error("Could not load the position location globe:", error);
+            locationStatus.textContent = "The location globe could not be loaded. Please try again.";
+            locationStatus.hidden = false;
+        } finally {
+            if (editor.locationGlobePromise === promise) {
+                editor.locationGlobePromise = null;
+            }
+        }
+    }
 }
 
 
@@ -404,7 +482,7 @@ function findPositionCard(editor, clientId) {
  */
 
 function bindStatusSelection(editor) {
-    const { form, statusSelect } = editor.elements;
+    const { statusSelect } = editor.elements;
 
     statusSelect.addEventListener("change", () => {
         const previousStatus =
@@ -413,14 +491,14 @@ function bindStatusSelection(editor) {
         const selectedStatus = statusSelect.value;
 
         if (previousStatus) {
-            saveStatusDraft(
-                form,
-                previousStatus,
-                editor.statusDrafts
-            );
+            captureLocationArea(editor);
+            saveStatusDraft(editor, previousStatus);
         }
 
         updateStatusFields(selectedStatus);
+        if (selectedStatus === "open") {
+            editor.showLocationGlobe();
+        }
 
         statusSelect.dataset.previousStatus =
             selectedStatus;
@@ -437,12 +515,12 @@ function updateStatusFields(selectedStatus) {
 }
 
 
-function saveStatusDraft(form, status, drafts) {
+function saveStatusDraft(editor, status) {
     if (!POSITION_STATUSES.includes(status)) {
         return;
     }
 
-    const field = form.elements.namedItem(
+    const field = editor.elements.form.elements.namedItem(
         `${status}.information`
     );
 
@@ -450,9 +528,15 @@ function saveStatusDraft(form, status, drafts) {
         return;
     }
 
-    drafts[status] = {
-        information: field.value
-    };
+    saveInformationDraft(editor.statusDrafts, status, field.value, editor.locationArea);
+    editor.dirtyStatusDrafts.add(status);
+}
+
+
+function captureLocationArea(editor) {
+    if (editor.locationGlobe) {
+        editor.locationArea = editor.locationGlobe.getArea();
+    }
 }
 
 
@@ -497,6 +581,7 @@ function openNewPositionDialog(
     statusSelect
 ) {
     form.reset();
+    resetPositionFormError(form);
 
     dialogTitle.textContent = "Add position";
 
@@ -518,6 +603,7 @@ function openEditPositionDialog(
     drafts
 ) {
     form.reset();
+    resetPositionFormError(form);
 
     dialogTitle.textContent = "Edit position";
 
@@ -551,27 +637,45 @@ function openEditPositionDialog(
 }
 
 
+function resetPositionFormError(form) {
+    const formError = form.querySelector("#position-form-error");
+    if (!formError) return;
+    formError.textContent = "";
+    formError.hidden = true;
+}
+
+
 /*
  * Position form
  */
 
 function bindPositionForm(editor) {
-    const { form, statusSelect, dialog } = editor.elements;
+    const { form, formError, statusSelect, dialog } = editor.elements;
+
+    form.addEventListener("input", () => {
+        formError.hidden = true;
+    });
 
     form.addEventListener("submit", event => {
         event.preventDefault();
+        formError.hidden = true;
 
-        saveStatusDraft(
-            form,
-            statusSelect.value,
-            editor.statusDrafts
-        );
+        captureLocationArea(editor);
+        saveStatusDraft(editor, statusSelect.value);
 
-        const position = getPositionFromForm(
-            form,
-            editor.editingPosition,
-            editor.statusDrafts
-        );
+        let position;
+        try {
+            position = getPositionFromForm(
+                form,
+                editor.editingPosition,
+                editor.statusDrafts,
+                editor.dirtyStatusDrafts
+            );
+        } catch (error) {
+            formError.textContent = error.message || "The position information could not be saved.";
+            formError.hidden = false;
+            return;
+        }
 
         if (editor.editingPosition) {
             const index = editor.state.graph.positions.findIndex(
@@ -593,6 +697,7 @@ function bindPositionForm(editor) {
 
         editor.editingPosition = null;
         editor.statusDrafts = {};
+        editor.dirtyStatusDrafts = new Set();
     });
 }
 
@@ -600,7 +705,8 @@ function bindPositionForm(editor) {
 function getPositionFromForm(
     form,
     existingPosition,
-    drafts
+    drafts,
+    dirtyStatusDrafts
 ) {
     const selectedStatus = getField(form, "status");
 
@@ -611,34 +717,34 @@ function getPositionFromForm(
         ? [...(existingPosition.statuses ?? [])]
         : [];
 
-    const information = drafts[selectedStatus] ?? {
-        information: ""
-    };
+    for (const status of POSITION_STATUSES) {
+        const draft = drafts[status];
+        if (!draft || !dirtyStatusDrafts.has(status)) continue;
 
-    let statusRecord = statuses.find(
-        item => item.status === selectedStatus
-    );
+        const information = statusInformationForSave(status, draft);
+        const index = statuses.findIndex(item => item.status === status);
+        if (index !== -1) {
+            statuses[index] = {...statuses[index], information};
+        } else {
+            statuses.push({
+                id: createClientId(),
+                status,
+                information
+            });
+        }
+    }
 
-    if (statusRecord) {
-        statusRecord = {
-            ...statusRecord,
-            information
-        };
-
-        const index = statuses.findIndex(
-            item => item.status === selectedStatus
-        );
-
-        statuses[index] = statusRecord;
-    } else {
+    let statusRecord = statuses.find(item => item.status === selectedStatus);
+    if (!statusRecord) {
         statusRecord = {
             id: createClientId(),
             status: selectedStatus,
-            information
+            information: statusInformationForSave(selectedStatus, {information: ""})
         };
-
         statuses.push(statusRecord);
     }
+
+    const information = statusRecord.information;
 
     // Create a new position.
     if (!existingPosition) {
@@ -649,7 +755,7 @@ function getPositionFromForm(
                 status: selectedStatus,
                 information
             }),
-            statuses: [statusRecord],
+            statuses,
             current_status_id: statusRecord.id
         };
     }
