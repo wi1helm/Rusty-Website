@@ -24,12 +24,12 @@ pub(super) async fn get_profile(profiles: &dyn ProfileRepository, organization_i
 
         Ok(None) => {
             tracing::error!(organization_id, "organization exists without a profile");
-            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ProfileNotFound, "The organization profile could not be found."))
+            Err(api_error(StatusCode::NOT_FOUND, ApiErrorCode::NotFound, "The organization profile could not be found."))
         }
 
         Err(error) => {
             tracing::error!(?error, organization_id, "failed to load organization profile");
-            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again."))
+            Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again."))
         }
     }
 }

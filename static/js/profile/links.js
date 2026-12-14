@@ -8,7 +8,7 @@ import { $, $$, createClientId, createElement, createSvgIcon, icons } from "../s
 import { renderLinkIcon } from "../shared/link-icons.js";
 import { makeButton } from "./buttons.js";
 import { openDialog, closeDialog } from "./dialogs.js";
-import { normalizeLinkUrl } from "./link-url.js";
+import { normalizeLinkUrl } from "./link_url.js";
 import { showStatus } from "./status.js";
 
 

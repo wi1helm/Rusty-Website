@@ -1,10 +1,42 @@
 // Ritaren. Ritar ett RegionTree på en MapLibre-glob: föräldrar under, barn ovanpå.
 // Känner inte till några särskilda regioner. MapLibre GL JS v6 laddas som ES-modul.
 import * as maplibregl from '../vendor/maplibre-gl/maplibre-gl.mjs';
-import {createAreaState, polygonToFeature, traceToPolygon, unwrapLongitudes} from './drawing-geometry.js';
-import {GlobeInteractionIntent} from './interaction-intent.js';
+import {createAreaState, polygonToFeature, traceToPolygon, unwrapLongitudes} from './drawing_geometry.js';
+import {WheelZoomCooldown} from './wheel_zoom.js';
 
 const MAX_MERCATOR_LATITUDE = 85.0511;
+const WHEEL_ZOOM_SENSITIVITY = 250;
+const MAX_SURFACE_PROJECTION_ERROR = 1.5;
+
+export function createGlobeWheelAction({canvas, map, zoomCooldown}) {
+    return (event) => {
+        if (event.deltaY === 0 || event.ctrlKey || event.metaKey || !zoomCooldown.canZoom()) return false;
+
+        const bounds = canvas.getBoundingClientRect();
+        const point = [event.clientX - bounds.left, event.clientY - bounds.top];
+        let around;
+        let projectedPoint;
+        try {
+            around = map.unproject(point);
+            if (!around || !Number.isFinite(around.lng) || !Number.isFinite(around.lat)
+                || around.lat < -90 || around.lat > 90) return false;
+            projectedPoint = map.project(around);
+        } catch {
+            return false;
+        }
+        if (!projectedPoint || !Number.isFinite(projectedPoint.x) || !Number.isFinite(projectedPoint.y)
+            || Math.hypot(projectedPoint.x - point[0], projectedPoint.y - point[1]) > MAX_SURFACE_PROJECTION_ERROR) {
+            return false;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        const deltaScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight || 800 : 1;
+        const delta = event.deltaY * deltaScale;
+        map.zoomTo(map.getZoom() - delta / WHEEL_ZOOM_SENSITIVITY, {duration: 0, around});
+        return true;
+    };
+}
 
 /** Region -> GeoJSON MultiPolygon. Varje ring stängs genom att första punkten läggs sist. */
 export function regionToGeometry(points, region) {
@@ -75,17 +107,21 @@ function createInteractionController(map, {
     drawing,
     toolbar,
     initialMode,
-    interactionIntent,
+    wheelZoomCooldownMs,
 }) {
     const canvas = map.getCanvas();
     const scrollTarget = canvas.ownerDocument.defaultView;
-    const intent = new GlobeInteractionIntent(interactionIntent);
+    const zoomCooldown = new WheelZoomCooldown({cooldownMs: wheelZoomCooldownMs});
+    const listeners = [];
+    const listen = (element, type, handler, options) => {
+        element.addEventListener(type, handler, options);
+        listeners.push(() => element.removeEventListener(type, handler, options));
+    };
     const minimumSampleDistance = 4;
     const closureTolerance = 10;
     let activePointerId = null;
     let activePanPointerId = null;
     let lastPanPosition = null;
-    let panIntentRecorded = false;
     let startPosition = null;
     let lastSamplePosition = null;
     let coordinates = [];
@@ -183,14 +219,12 @@ function createInteractionController(map, {
             event.stopPropagation();
             activePanPointerId = event.pointerId;
             lastPanPosition = [event.clientX, event.clientY];
-            panIntentRecorded = false;
             canvas.setPointerCapture(event.pointerId);
             return;
         }
         if (event.button !== 0 || activePointerId !== null || activePanPointerId !== null) return;
         event.preventDefault();
         event.stopPropagation();
-        intent.recordDrawingAction();
         activePointerId = event.pointerId;
         lastSamplePosition = null;
         if (!coordinates.length) {
@@ -202,15 +236,10 @@ function createInteractionController(map, {
         updateTrace(event, true);
     };
     const onPointerMove = (event) => {
-        intent.recordPointerMovement(event);
         if (event.pointerId === activePanPointerId) {
             const dx = event.clientX - lastPanPosition[0];
             const dy = event.clientY - lastPanPosition[1];
             lastPanPosition = [event.clientX, event.clientY];
-            if ((dx || dy) && !panIntentRecorded) {
-                intent.recordGlobeDrag();
-                panIntentRecorded = true;
-            }
             map.panBy([-dx, -dy], {duration: 0});
             return;
         }
@@ -223,7 +252,6 @@ function createInteractionController(map, {
         if (event.pointerId === activePanPointerId) {
             activePanPointerId = null;
             lastPanPosition = null;
-            panIntentRecorded = false;
             return;
         }
         if (event.pointerId !== activePointerId) return;
@@ -248,26 +276,8 @@ function createInteractionController(map, {
     const onContextMenu = (event) => {
         if (mode === 'draw') event.preventDefault();
     };
-    const onWheel = (event) => {
-        if (event.deltaY === 0) return;
-        const predictedIntent = intent.predictWheel(event, {pointerInside: true, mode});
-        if (predictedIntent !== 'map') return;
-        event.preventDefault();
-        event.stopPropagation();
-        const deltaScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-        const delta = event.deltaY * deltaScale;
-        const bounds = canvas.getBoundingClientRect();
-        const around = map.unproject([event.clientX - bounds.left, event.clientY - bounds.top]);
-        map.zoomTo(map.getZoom() - delta / intent.wheelZoomSensitivity, {duration: 0, around});
-        intent.recordMapZoom();
-    };
-    const onPageScroll = () => intent.recordPageScroll();
-    const onMapDragStart = (event) => {
-        if (event.originalEvent) intent.recordGlobeDrag();
-    };
-    const onMapZoomStart = (event) => {
-        if (event.originalEvent) intent.recordMapZoom();
-    };
+    const onWheel = createGlobeWheelAction({canvas, map, zoomCooldown});
+    const onPageScroll = () => zoomCooldown.recordPageScroll();
     const cancelDrawing = () => {
         const pointerId = activePointerId;
         activePointerId = null;
@@ -362,7 +372,7 @@ function createInteractionController(map, {
             button.dataset.globeAction = name;
             button.setAttribute('aria-label', labels[name]);
             if (name === 'navigate' || name === 'draw') button.setAttribute('aria-pressed', 'false');
-            button.addEventListener('click', () => {
+            listen(button, 'click', () => {
                 if (name === 'navigate' || name === 'draw') setMode(name);
                 else if (name === 'undo') undo();
                 else if (name === 'clear') clear();
@@ -371,35 +381,28 @@ function createInteractionController(map, {
             buttons[name] = button;
             toolbarElement.append(button);
         }
-        toolbarElement.addEventListener('pointerdown', (event) => event.stopPropagation());
+        listen(toolbarElement, 'pointerdown', (event) => event.stopPropagation());
         canvas.parentElement.append(toolbarElement);
     };
     const cleanup = () => {
-        canvas.removeEventListener('pointerdown', onPointerDown);
-        canvas.removeEventListener('pointermove', onPointerMove);
-        canvas.removeEventListener('pointerup', onPointerEnd);
-        canvas.removeEventListener('pointercancel', onPointerEnd);
-        canvas.removeEventListener('lostpointercapture', onPointerEnd);
-        canvas.removeEventListener('dblclick', onDoubleClick);
-        canvas.removeEventListener('contextmenu', onContextMenu);
-        canvas.removeEventListener('wheel', onWheel);
-        scrollTarget?.removeEventListener('scroll', onPageScroll);
-        map.off('dragstart', onMapDragStart);
-        map.off('zoomstart', onMapZoomStart);
+        for (const removeListener of listeners) removeListener();
         toolbarElement?.remove();
     };
 
-    canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerEnd);
-    canvas.addEventListener('pointercancel', onPointerEnd);
-    canvas.addEventListener('lostpointercapture', onPointerEnd);
-    canvas.addEventListener('dblclick', onDoubleClick);
-    canvas.addEventListener('contextmenu', onContextMenu);
-    canvas.addEventListener('wheel', onWheel, {passive: false});
-    scrollTarget?.addEventListener('scroll', onPageScroll, {passive: true});
-    map.on('dragstart', onMapDragStart);
-    map.on('zoomstart', onMapZoomStart);
+    const canvasListeners = {
+        pointerdown: onPointerDown,
+        pointermove: onPointerMove,
+        pointerup: onPointerEnd,
+        pointercancel: onPointerEnd,
+        lostpointercapture: onPointerEnd,
+        dblclick: onDoubleClick,
+        contextmenu: onContextMenu,
+        wheel: onWheel,
+    };
+    for (const [type, handler] of Object.entries(canvasListeners)) {
+        listen(canvas, type, handler, type === 'wheel' ? {passive: false} : undefined);
+    }
+    if (scrollTarget) listen(scrollTarget, 'scroll', onPageScroll, {passive: true});
     createToolbar();
     if (navigation || drawing) setMode(mode);
     else {
@@ -415,12 +418,11 @@ function createInteractionController(map, {
         undo,
         clear,
         cancelDrawing,
-        getIntentState: () => intent.getState(),
     };
 }
 
 export function createGlobe({container, tree, place = null, area = null, onAreaChange = null, waterColor = '#2f6fb3', regionColors, regionPalette,
-    navigation = true, drawing = false, toolbar = false, initialMode = 'navigate', interactionIntent = {}}) {
+    navigation = true, drawing = false, toolbar = false, initialMode = 'navigate', wheelZoomCooldownMs = 500}) {
     const map = new maplibregl.Map({
         container,
         center: [15, 30],
@@ -449,7 +451,7 @@ export function createGlobe({container, tree, place = null, area = null, onAreaC
         drawing,
         toolbar,
         initialMode,
-        interactionIntent,
+        wheelZoomCooldownMs,
     });
 
     const toFeatures = () =>

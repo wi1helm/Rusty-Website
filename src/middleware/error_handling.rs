@@ -62,7 +62,8 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "FORBIDDEN");
     }
 
     #[tokio::test]

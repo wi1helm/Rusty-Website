@@ -1,0 +1,85 @@
+/* dashboard.css */
+
+.dashboard {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    padding: 2rem 1rem;
+}
+
+.dashboard-box {
+    width: 100%;
+    max-width: 1080px;
+    min-height: auto;
+}
+
+.widgets-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+}
+
+.widget {
+    padding: 1.5rem;
+
+    background: var(--widget-accent, var(--primary));
+    border-radius: 10px;
+
+    color: white;
+}
+
+.widget-value {
+    margin: 0;
+
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.widget-label {
+    margin: 0.15rem 0 0;
+
+    font-weight: 600;
+}
+
+.widget-sub {
+    margin: 0.35rem 0 0;
+
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.85rem;
+}
+
+.widget-blue {
+    --widget-accent: var(--primary);
+}
+
+.widget-purple {
+    --widget-accent: #7c3aed;
+}
+
+.widget-green {
+    --widget-accent: #16a34a;
+}
+
+.widget-amber {
+    --widget-accent: #d97706;
+}
+
+@media (min-width: 641px) {
+    .dashboard {
+        padding: 3rem 2rem;
+    }
+
+    .widgets-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .widget-large {
+        grid-column: span 2;
+    }
+
+    .dashboard-box {
+        min-height: 70vh;
+    }
+}

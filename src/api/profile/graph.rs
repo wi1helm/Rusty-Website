@@ -9,7 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::error::{ApiErrorCode, api_error};
+use crate::api::error::{ApiErrorCode, api_error, validation_error};
+use crate::api::response::api_success;
 use crate::auth::CurrentUser;
 use crate::storage::database::{GraphRepository, NewPosition, NewPositionConnection, NewPositionStatus, PositionStatus};
 
@@ -18,8 +19,8 @@ const MAX_CONNECTIONS: usize = 5_000;
 const MAX_STATUS_INFORMATION_SIZE: usize = 10_000;
 const MAX_LOCATION_VERTICES: usize = 256;
 
-#[derive(Debug, PartialEq, Eq)]
-enum GraphValidationError {
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(super) enum GraphValidationError {
     InvalidGraph,
     InvalidLocation,
     LocationNotAllowed,
@@ -28,30 +29,30 @@ enum GraphValidationError {
 
 #[derive(Debug, Deserialize)]
 pub(super) struct GraphUpdateRequest {
-    positions: Vec<PositionInput>,
-    connections: Vec<ConnectionInput>,
+    pub(super) positions: Vec<PositionInput>,
+    pub(super) connections: Vec<ConnectionInput>,
 }
 
 #[derive(Debug, Deserialize)]
-struct PositionInput {
-    id: Option<Uuid>,
-    client_id: String,
-    title: String,
-    description: String,
-    current_status: String,
-    statuses: Vec<PositionStatusInput>,
+pub(super) struct PositionInput {
+    pub(super) id: Option<Uuid>,
+    pub(super) client_id: String,
+    pub(super) title: String,
+    pub(super) description: String,
+    pub(super) current_status: String,
+    pub(super) statuses: Vec<PositionStatusInput>,
 }
 
 #[derive(Debug, Deserialize)]
-struct PositionStatusInput {
-    status: String,
-    information: Value,
+pub(super) struct PositionStatusInput {
+    pub(super) status: String,
+    pub(super) information: Value,
 }
 
 #[derive(Debug, Deserialize)]
-struct ConnectionInput {
-    from: String,
-    to: String,
+pub(super) struct ConnectionInput {
+    pub(super) from: String,
+    pub(super) to: String,
 }
 
 fn validate_status_information(status: PositionStatus, information: &Value) -> Result<(), GraphValidationError> {
@@ -180,7 +181,7 @@ fn lies_on_segment(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> boo
 }
 
 impl GraphUpdateRequest {
-    fn validate(self) -> Result<(Vec<NewPosition>, Vec<NewPositionConnection>), GraphValidationError> {
+    pub(super) fn validate(self) -> Result<(Vec<NewPosition>, Vec<NewPositionConnection>), GraphValidationError> {
         if self.positions.len() > MAX_POSITIONS || self.connections.len() > MAX_CONNECTIONS {
             return Err(GraphValidationError::InvalidGraph);
         }
@@ -281,14 +282,20 @@ pub async fn update(State(graph): State<Arc<dyn GraphRepository>>, CurrentUser(u
                 GraphValidationError::LocationNotAllowed => "Location data is only allowed on open positions.",
                 GraphValidationError::StatusInformationTooLarge => "Each status information value, including its location, must be 10,000 bytes or less.",
             };
-            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidGraph, message);
+            let field_message = match error {
+                GraphValidationError::InvalidGraph => "Check the positions and connections.",
+                GraphValidationError::InvalidLocation => "Check the open-position location.",
+                GraphValidationError::LocationNotAllowed => "Remove location data from non-open positions.",
+                GraphValidationError::StatusInformationTooLarge => "Reduce the position status information.",
+            };
+            return validation_error(message, &[("positions", field_message)]);
         }
     };
     match graph.replace_graph_by_organization_id(user.organization.id, positions_input, connections).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => api_success(StatusCode::OK, serde_json::json!({})),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "failed to update organization graph");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "The organization graph could not be saved. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "The organization graph could not be saved. Please try again.")
         }
     }
 }

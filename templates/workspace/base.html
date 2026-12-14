@@ -1,7 +1,7 @@
 {% extends "../base.html" %}
 
 {% block styles %}
-<link rel="stylesheet" href="/assets/css/workspace.css">
+<link rel="stylesheet" href="/assets/css/pages/workspace.css">
 {% block site_styles %}{% endblock %}
 {% endblock %}
 
@@ -37,8 +37,9 @@
                     Settings
                 </a>
 
-                <form action="/api/auth/logout" method="post">
+                <form action="/api/auth/logout" id="logout-form" method="post">
                     <button type="submit">Log out</button>
+                    <span class="field-error" data-form-error role="alert" hidden></span>
                 </form>
 
             </nav>
@@ -61,4 +62,8 @@
         © {{ year }} {{ app_name }} · Organization workspace
     </p>
 </footer>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/workspace.js"></script>
 {% endblock %}

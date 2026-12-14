@@ -119,7 +119,7 @@ mod tests {
     use super::*;
     use crate::storage::{
         database::{
-            DatabaseError, GraphRepository, Image, NewImage, NewLink, Profile, UpdateProfile,
+            DatabaseError, GraphRepository, Image, NewImage, NewLink, NewPosition, NewPositionConnection, Profile, UpdateProfile,
             repositories::graph::{Position, PositionConnection},
         },
         object::{ObjectStorageError, ProfileImageRepository},
@@ -148,6 +148,10 @@ mod tests {
         }
 
         async fn update_profile_with_links(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile, _links: Vec<NewLink>) -> Result<bool, DatabaseError> {
+            Ok(false)
+        }
+
+        async fn update_profile_and_graph_atomically(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile, _links: Vec<NewLink>, _positions: Vec<NewPosition>, _connections: Vec<NewPositionConnection>) -> Result<bool, DatabaseError> {
             Ok(false)
         }
 

@@ -1,8 +1,8 @@
 //! API endpoint for organization registration.
 //!
 use crate::Context;
-use crate::api::error::{ApiErrorCode, api_error, rate_limit_error};
-use crate::api::response::ApiRedirectResponse;
+use crate::api::error::{ApiErrorCode, api_error, rate_limit_error, validation_error};
+use crate::api::response::{ApiRedirectResponse, api_success};
 use crate::api::validation::{is_valid_email, is_valid_name, is_valid_password};
 use crate::auth::cookie::with_session_cookie;
 use crate::routes::is_reserved_organization_slug;
@@ -69,22 +69,22 @@ pub async fn register(State(context): State<Context>, Json(input): Json<Registra
     let validated = match input.validate() {
         Ok(v) => v,
         Err(RegistrationValidationError::InvalidEmail) => {
-            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidEmail, "Please enter a valid email address.");
+            return validation_error("Please enter a valid email address.", &[("email", "Please enter a valid email address.")]);
         }
         Err(RegistrationValidationError::InvalidPassword) => {
-            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidPassword, "Password must be at least 8 characters long.");
+            return validation_error("Password must be at least 8 characters long.", &[("password", "Password must be at least 8 characters long.")]);
         }
         Err(RegistrationValidationError::InvalidName) => {
-            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidName, "Please enter a valid organization name.");
+            return validation_error("Please enter a valid organization name.", &[("name", "Please enter a valid organization name.")]);
         }
         Err(RegistrationValidationError::PasswordMismatch) => {
-            return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::PasswordsMismatch, "Passwords do not match.");
+            return validation_error("Passwords do not match.", &[("confirm", "Passwords do not match.")]);
         }
     };
 
     let slug = organization_slug_from_name(&validated.name);
     if is_reserved_organization_slug(&slug) {
-        return api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidSlug, "That organization name uses a reserved URL. Please choose another name.");
+        return validation_error("That organization name uses a reserved URL. Please choose another name.", &[("name", "Choose a different organization name.")]);
     }
 
     if let Err(error) = context.rate_limiter.check_account_onboarding_email_request(&validated.email).await {
@@ -101,31 +101,31 @@ pub async fn register(State(context): State<Context>, Json(input): Json<Registra
         }
         Err(RegistrationError::PasswordHash(error)) => {
             tracing::error!(?error, "failed to hash registration password");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
         }
         Err(RegistrationError::AccountCreatedWithoutSession) => {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::AccountCreated, "Your account is ready, but we couldn't sign you in. Please log in.");
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "Your account is ready, but we couldn't sign you in. Please log in.");
         }
         Err(RegistrationError::Authentication(error)) => {
             tracing::error!(?error, "failed to establish registration session");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
         }
         Err(error) => {
             tracing::error!(?error, "organization registration failed");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
         }
     };
 
-    with_session_cookie((StatusCode::CREATED, Json(ApiRedirectResponse::redirect_to("/dashboard"))).into_response(), &session.id, &context.cookies)
+    with_session_cookie(api_success(StatusCode::CREATED, ApiRedirectResponse::redirect_to("/dashboard")), &session.id, &context.cookies)
 }
 
 fn registration_error(error: OrganizationRegistrationError) -> (StatusCode, ApiErrorCode, &'static str) {
     match error {
-        OrganizationRegistrationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::OrganizationExists, "An organization with that URL already exists."),
-        OrganizationRegistrationError::MemberAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::RegistrationFailed, "We couldn't complete registration. Please try again, or log in if you already have access."),
+        OrganizationRegistrationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "An organization with that URL already exists."),
+        OrganizationRegistrationError::MemberAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "We couldn't complete registration. Please try again, or log in if you already have access."),
         OrganizationRegistrationError::Database(error) => {
             tracing::error!(?error, "database error during registration");
-            (StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.")
+            (StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.")
         }
     }
 }
@@ -184,7 +184,7 @@ mod tests {
         let (status, code, message) = registration_error(OrganizationRegistrationError::MemberAlreadyExists);
 
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(code, ApiErrorCode::RegistrationFailed);
+        assert_eq!(code, ApiErrorCode::Conflict);
         assert!(!message.contains("email"));
     }
 

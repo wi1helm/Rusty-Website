@@ -4,7 +4,7 @@
 
 {% block styles %}
 {{ super() }}
-<link rel="stylesheet" href="/assets/css/join.css">
+<link rel="stylesheet" href="/assets/css/pages/join.css">
 {% endblock %}
 
 {% block content %}
@@ -12,14 +12,26 @@
     <div class="join-card">
         <h1>Join an organization</h1>
         <p>Enter the email address that received the invitation and the code provided by the inviter.</p>
-        {% if !error.is_empty() %}<p class="error-banner" role="alert">{{ error }}</p>{% endif %}
-        <form action="/join" method="post">
-            <label>Email address <input type="email" name="email" required maxlength="254" autocomplete="email" value="{{ email }}"></label>
-            <label>Invitation code <input type="text" name="code" required minlength="32" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" value="{{ code }}"></label>
-            <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
-            <label>Confirm password <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+        <form action="/api/join" method="post" id="join-form">
+            {% if !error.is_empty() %}
+            <p class="error-banner" data-form-error role="alert">{{ error }}</p>
+            {% else %}
+            <p class="error-banner" data-form-error role="alert" hidden></p>
+            {% endif %}
+            <label>Email address <input type="email" name="email" required maxlength="254" autocomplete="email" value="{{ email }}" aria-describedby="join-email-error"></label>
+            <p class="field-error" id="join-email-error" data-field-error="email" hidden></p>
+            <label>Invitation code <input type="text" name="code" required minlength="32" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" value="{{ code }}" aria-describedby="join-code-error"></label>
+            <p class="field-error" id="join-code-error" data-field-error="code" hidden></p>
+            <label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password" aria-describedby="join-password-error"></label>
+            <p class="field-error" id="join-password-error" data-field-error="password" hidden></p>
+            <label>Confirm password <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password" aria-describedby="join-confirm-error"></label>
+            <p class="field-error" id="join-confirm-error" data-field-error="confirm_password" hidden></p>
             <button class="button primary" type="submit">Accept invitation</button>
         </form>
     </div>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/join.js"></script>
 {% endblock %}

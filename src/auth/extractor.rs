@@ -62,7 +62,7 @@ where
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let Some(user) = parts.extensions.get::<AuthenticatedUser>() else {
             if parts.extensions.get::<api::ApiRequest>().is_some() {
-                return Err(api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue."));
+                return Err(api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue."));
             }
             return Err(Redirect::to("/login").into_response());
         };

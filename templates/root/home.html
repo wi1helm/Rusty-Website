@@ -3,7 +3,7 @@
 {% block title %}{{ app_name }}{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="/assets/css/home.css">
+<link rel="stylesheet" href="/assets/css/pages/home.css">
 <link rel="stylesheet" href="/assets/js/vendor/maplibre-gl/maplibre-gl.css">
 {% endblock %}
 
@@ -41,7 +41,7 @@
             <div class="globe-map" id="home-globe" data-globe role="region" aria-label="Interactive world globe"></div>
             <p class="globe-status" id="globe-status" role="status" aria-live="polite">Loading the globe…</p>
         </div>
-        <p class="globe-note">Use the toolbar to switch modes. Scroll the page normally; hold Ctrl/Cmd while scrolling to zoom.</p>
+        <p class="globe-note">Use the toolbar to switch modes. After scrolling the page, pause briefly before scrolling over the globe to zoom.</p>
 
         <div class="stage-actions stage-actions-end">
             <button class="flow-button flow-button-primary" id="continue-button" type="button" disabled>
@@ -129,7 +129,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="/assets/js/home.js"></script>
+<script type="module" src="/assets/js/pages/home.js"></script>
 {% endblock %}
 
 {% block footer %}

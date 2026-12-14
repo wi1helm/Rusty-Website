@@ -5,10 +5,10 @@
 {% endblock %}
 
 {% block site_styles %}
-<link rel="stylesheet" href="/assets/css/profile.css">
-<link rel="stylesheet" href="/assets/css/profile_editor.css">
-<link rel="stylesheet" href="/assets/css/profile_upload.css">
-<link rel="stylesheet" href="/assets/css/graph.css">
+<link rel="stylesheet" href="/assets/css/pages/profile.css">
+<link rel="stylesheet" href="/assets/css/pages/profile_editor.css">
+<link rel="stylesheet" href="/assets/css/pages/profile_upload.css">
+<link rel="stylesheet" href="/assets/css/components/graph.css">
 <link rel="stylesheet" href="/assets/js/vendor/maplibre-gl/maplibre-gl.css">
 {% endblock %}
 
@@ -113,12 +113,14 @@
             id="profile-link-bar"
             class="profile-link-bar"
             aria-label="Organization links"
+            aria-describedby="profile-links-error"
             data-profile-slug="{{ profile_view.organization.slug }}"
     >
       <span class="profile-links-loading">
         Loading links...
       </span>
     </nav>
+    <p class="field-error" id="profile-links-error" data-profile-save-error="links" hidden></p>
 
     <!-- Main content -->
     <main class="profile-content">
@@ -156,7 +158,6 @@
             </svg>
           </button>
         </div>
-
         <div
                 id="profile-about-content"
                 class="profile-about-content"
@@ -173,6 +174,7 @@
             </p>
           </div>
         </div>
+        <p class="field-error" data-profile-save-error="positions" hidden></p>
 
         <div
                 id="organization-graph"
@@ -313,7 +315,9 @@
               maxlength="120"
               required
               autocomplete="organization"
+              aria-describedby="display-name-error"
       >
+      <p class="field-error" id="display-name-error" data-profile-save-error="display_name" hidden></p>
     </div>
 
     <div class="profile-dialog-actions">
@@ -355,7 +359,9 @@
               rows="10"
               maxlength="5000"
               placeholder="Tell people about your organization..."
+              aria-describedby="about-error"
       ></textarea>
+      <p class="field-error" id="about-error" data-profile-save-error="about" hidden></p>
 
       <div class="profile-character-count">
         <span id="about-character-count">0</span> / 5000
@@ -684,6 +690,7 @@
 </div>
 
 <script src="/assets/js/vendor/elkjs/lib/elk-api.js" integrity="sha384-XS/2gMomqaV/vDjOECXXXOFwLFbjPVS1xZjNkt1aUqkmUm7pIIrYETtgNaAezrnC" crossorigin="anonymous"></script>
-<script type="module" src="/assets/js/profile/main.js"></script>
+{{ super() }}
+<script type="module" src="/assets/js/pages/profile_editor.js"></script>
 
 {% endblock %}

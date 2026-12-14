@@ -121,8 +121,8 @@ async function dissolveAndClipDistricts() {
 
     try {
         const [{points}, {regions}] = await Promise.all([
-            import(new URL('../../static/js/globe/world-points.js', import.meta.url)),
-            import(new URL('../../static/js/globe/world-regions.js', import.meta.url)),
+            import(new URL('../../static/js/globe/world_points.js', import.meta.url)),
+            import(new URL('../../static/js/globe/world_regions.js', import.meta.url)),
         ]);
         const root = regions.jorden;
         const coordinates = root.rings.map((ring) => {
@@ -160,11 +160,11 @@ async function generate() {
 
     await mkdir(DIR, {recursive: true});
     await writeFile(
-        DIR + 'landscape-points.js',
+        DIR + 'landscape_points.js',
         header + `export const points = ${JSON.stringify(points)};\n`,
     );
     await writeFile(
-        DIR + 'landscape-regions.js',
+        DIR + 'landscape_regions.js',
         header + `export const regions = ${JSON.stringify(regions)};\n`,
     );
 

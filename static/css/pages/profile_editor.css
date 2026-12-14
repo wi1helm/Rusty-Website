@@ -1,0 +1,658 @@
+/* =========================================================
+   profile_editor.css  (PROTECTED page only)
+   Everything that exists only because the profile is editable.
+   Load AFTER profile.css.
+========================================================= */
+
+/* ---------- Image hover editor ----------
+   Added on top of .profile-banner-wrap / .profile-logo-wrap */
+
+.profile-image-editor {
+    cursor: pointer;
+}
+
+.profile-image-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    color: white;
+    background: rgb(0 0 0 / 0%);
+    opacity: 0;
+    transition:
+            opacity 160ms ease,
+            background 160ms ease;
+    pointer-events: none;
+}
+
+.profile-image-editor:hover .profile-image-overlay,
+.profile-image-editor:focus-visible .profile-image-overlay {
+    opacity: 1;
+    background: rgb(0 0 0 / 35%);
+}
+
+.profile-image-edit-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    line-height: 1;
+}
+
+.profile-image-overlay-label {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.profile-image-editor:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+}
+
+
+/* ---------- Small edit buttons ---------- */
+
+.profile-edit-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex: 0 0 auto;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition:
+            color 150ms ease,
+            background 150ms ease,
+            border-color 150ms ease;
+}
+
+.profile-edit-button:hover {
+    color: var(--text);
+    background: var(--surface);
+    border-color: var(--border);
+}
+
+.profile-edit-button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+
+/* ---------- Link bar editing ---------- */
+
+.profile-links-loading {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.profile-link-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    margin-left: 0.15rem;
+}
+
+.profile-link-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--muted);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    opacity: 1;
+    transition:
+            opacity 150ms ease,
+            color 150ms ease,
+            background 150ms ease;
+}
+
+.profile-link-item:hover .profile-link-action,
+.profile-link-item:focus-within .profile-link-action {
+    opacity: 1;
+}
+
+.profile-link-action:hover {
+    color: var(--text);
+    background: var(--border);
+}
+
+.profile-link-action:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+.profile-add-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    flex: 0 0 auto;
+    color: var(--muted);
+    background: transparent;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+            color 150ms ease,
+            background 150ms ease,
+            border-color 150ms ease;
+}
+
+.profile-add-link:hover {
+    color: var(--primary);
+    background: var(--surface);
+    border-color: var(--primary);
+}
+
+.profile-add-link:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+
+/* ---------- About: empty state while editing ---------- */
+
+.profile-about-content.is-empty {
+    color: var(--muted);
+}
+
+.profile-about-content.is-empty::after {
+    content: "Tell visitors about your organization...";
+    display: block;
+    padding: 0.75rem 0;
+    font-style: italic;
+}
+
+
+/* ---------- Save ---------- */
+
+.profile-actions {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    flex-direction: column;
+    gap: 1rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.profile-action-buttons {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.profile-editor-status {
+    padding: 0.65rem 0.85rem;
+    color: var(--text);
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    border-left: 3px solid var(--primary);
+    border-radius: 6px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.profile-editor-status:empty {
+    display: none;
+}
+
+
+/* ---------- Dialogs ---------- */
+
+.profile-dialog {
+    width: min(520px, calc(100% - 2rem));
+    max-width: 520px;
+    max-height: calc(100% - 2rem);
+    padding: 0;
+    overflow: auto;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 24px 80px rgb(0 0 0 / 20%);
+}
+
+.profile-dialog::backdrop {
+    background: rgb(0 0 0 / 50%);
+    backdrop-filter: blur(3px);
+}
+
+.profile-dialog-content {
+    padding: 1.25rem;
+}
+
+.profile-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.profile-dialog-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    line-height: 1.4;
+}
+
+.profile-dialog-header p {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.6;
+}
+
+.profile-dialog-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex: 0 0 auto;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.profile-dialog-close:hover {
+    color: var(--text);
+    background: var(--border);
+}
+
+.profile-dialog-close:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.profile-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+}
+
+.profile-form-group label {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.profile-form-group input,
+.profile-form-group textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.8rem 0.9rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font: inherit;
+}
+
+.profile-form-group textarea {
+    min-height: 180px;
+    resize: vertical;
+    line-height: 1.7;
+}
+
+.profile-form-group input:focus,
+.profile-form-group textarea:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+.profile-field-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+.profile-character-count {
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: right;
+}
+
+.profile-form-error {
+    margin-bottom: 1rem;
+    color: var(--text);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.profile-dialog-actions {
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+
+
+
+
+/* ---------- Wider layouts ---------- */
+
+@media (min-width: 641px) {
+    .profile-actions {
+        align-items: center;
+        flex-direction: row;
+        gap: 1.5rem;
+    }
+
+    .profile-action-buttons {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    .profile-dialog-content {
+        padding: 1.5rem;
+    }
+
+    .profile-dialog-actions {
+        align-items: center;
+        flex-direction: row;
+        flex-wrap: nowrap;
+    }
+}
+
+@media (hover: hover) and (min-width: 641px) {
+    .profile-link-action {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .profile-image-overlay,
+    .profile-edit-button,
+    .profile-link-action,
+    .profile-add-link {
+        transition: none;
+    }
+}
+
+/* =========================================================
+   Position editor
+========================================================= */
+
+#position-dialog {
+    width: 95vw;
+    max-width: 95vw;
+    box-sizing: border-box;
+}
+
+.position-editor-section {
+    padding-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.position-editor-section:last-of-type {
+    margin-bottom: 0;
+}
+
+.position-editor-section-heading {
+    margin-bottom: 1.25rem;
+}
+
+.position-editor-section-heading h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+
+.position-editor-section-heading p {
+    margin: 0.3rem 0 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+
+/* ---------- Select ---------- */
+
+.position-dialog select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.8rem 2.5rem 0.8rem 0.9rem;
+
+    color: var(--text);
+    background-color: var(--surface);
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    font: inherit;
+    cursor: pointer;
+}
+
+.position-dialog select:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+
+/* ---------- Dynamic status sections ---------- */
+
+.position-status-fields {
+    padding-top: 0.5rem;
+    animation: position-fields-in 160ms ease;
+}
+
+.position-status-fields[hidden] {
+    display: none;
+}
+
+.position-location-panel {
+    margin-top: 1rem;
+}
+
+.position-location-guidance {
+    position: absolute;
+    z-index: 1;
+    top: 0.75rem;
+    left: 0.75rem;
+    max-width: calc(100% - 3.5rem);
+    margin: 0;
+    padding: 0.55rem 0.8rem;
+    color: #fff;
+    background: rgb(15 31 44 / 82%);
+    border: 1px solid rgb(255 255 255 / 28%);
+    border-radius: 999px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    pointer-events: none;
+}
+
+.position-location-status {
+    position: absolute;
+    z-index: 1;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    left: 0.75rem;
+    margin: 0;
+    padding: 0.65rem 0.8rem;
+    color: #fecaca;
+    background: rgb(127 29 29 / 92%);
+    border-radius: 8px;
+    font-size: 0.85rem;
+}
+
+.position-location-map {
+    position: relative;
+    width: 100%;
+    height: 45vh;
+    min-height: 240px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #15191f;
+}
+
+.position-location-canvas {
+    width: 100%;
+    height: 100%;
+}
+
+.position-status-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 1.25rem;
+}
+
+.position-status-heading h4 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.position-status-indicator {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+
+.position-status-indicator.is-open {
+    background: #16a34a;
+}
+
+.position-status-indicator.is-closed {
+    background: #d97706;
+}
+
+.position-status-indicator.is-filled {
+    background: #64748b;
+}
+
+
+/* ---------- Dialog actions ---------- */
+
+.position-dialog-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+    justify-content: space-between;
+}
+
+.position-dialog-main-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    margin-left: 0;
+}
+
+.position-dialog-main-actions button {
+    flex: 1;
+}
+
+.position-delete-button {
+    width: 100%;
+    color: #b42318;
+    border-color: #e5b8b5;
+}
+
+.position-delete-button:hover {
+    color: #991b1b;
+    background: #fef2f2;
+    border-color: #e5b8b5;
+}
+
+
+/* ---------- Position buttons ---------- */
+
+.organization-graph-position {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.organization-graph-position:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+}
+
+
+/* ---------- Animation ---------- */
+
+@keyframes position-fields-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ---------- Responsive ---------- */
+
+@media (min-width: 641px) {
+    .position-dialog-actions {
+        align-items: center;
+        flex-direction: row;
+    }
+
+    .position-dialog-main-actions {
+        width: auto;
+        margin-left: auto;
+    }
+
+    .position-dialog-main-actions button {
+        flex: initial;
+    }
+
+    .position-delete-button {
+        width: auto;
+    }
+}
+
+@media (min-width: 601px) {
+    #position-dialog {
+        width: min(90vw, 800px);
+        max-width: 900px;
+    }
+
+    .position-location-map {
+        height: min(45vh, 420px);
+        min-height: 280px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .position-status-fields {
+        animation: none;
+    }
+}

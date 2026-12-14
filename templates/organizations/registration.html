@@ -3,7 +3,7 @@
 {% block title %}Register organization{% endblock %}
 
 {% block styles %}
-<link rel="stylesheet" href="/assets/css/onboarding.css">
+<link rel="stylesheet" href="/assets/css/pages/onboarding.css">
 {% endblock %}
 
 {% block content %}
@@ -17,9 +17,8 @@
       Set up your organization and register your owner account.
     </p>
 
-    <div id="form-error" class="error-banner" role="alert" hidden></div>
-
     <form action="/api/organizations/registration" method="post" id="registration-form">
+      <div id="form-error" class="error-banner" data-form-error role="alert" hidden></div>
 
       <label for="organization-name">
         Organization name
@@ -31,7 +30,9 @@
               type="text"
               required
               autocomplete="organization"
+              aria-describedby="name-error"
       >
+      <p class="field-error" id="name-error" data-field-error="name" hidden></p>
 
       <label for="email">
         Email
@@ -43,7 +44,9 @@
               type="email"
               required
               autocomplete="email"
+              aria-describedby="email-error"
       >
+      <p class="field-error" id="email-error" data-field-error="email" hidden></p>
 
       <label for="password">
         Password
@@ -55,7 +58,9 @@
               type="password"
               required
               autocomplete="new-password"
+              aria-describedby="password-error"
       >
+      <p class="field-error" id="password-error" data-field-error="password" hidden></p>
 
       <label for="password-confirm">
         Confirm password
@@ -67,7 +72,9 @@
               type="password"
               required
               autocomplete="new-password"
+              aria-describedby="confirm-error"
       >
+      <p class="field-error" id="confirm-error" data-field-error="confirm" hidden></p>
 
       <button type="submit" class="button primary">
         Register organization
@@ -86,5 +93,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="/assets/js/registration.js"></script>
+<script type="module" src="/assets/js/pages/registration.js"></script>
 {% endblock %}

@@ -239,7 +239,7 @@ mod tests {
         },
         time::{Duration, Instant},
     };
-use tower::ServiceExt;
+    use tower::ServiceExt;
 
     #[derive(Default)]
     struct FakeDependencies {
@@ -313,6 +313,10 @@ use tower::ServiceExt;
         }
 
         async fn update_profile_with_links(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile, _links: Vec<NewLink>) -> Result<bool, DatabaseError> {
+            Ok(false)
+        }
+
+        async fn update_profile_and_graph_atomically(&self, _organization_id: i64, _member_id: i64, _profile: UpdateProfile, _links: Vec<NewLink>, _positions: Vec<NewPosition>, _connections: Vec<NewPositionConnection>) -> Result<bool, DatabaseError> {
             Ok(false)
         }
 
@@ -555,7 +559,7 @@ use tower::ServiceExt;
         assert_eq!(response.status(), StatusCode::OK);
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let html = std::str::from_utf8(&body).unwrap();
-        assert!(html.contains("action=\"/join\""));
+        assert!(html.contains("action=\"/api/join\""));
         assert!(html.contains("name=\"email\""));
         assert!(html.contains("name=\"code\""));
 
@@ -594,7 +598,8 @@ use tower::ServiceExt;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "invalid-credentials");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "UNAUTHORIZED");
         assert_eq!(body["error"]["message"], "Incorrect email or password.");
     }
 
@@ -654,16 +659,18 @@ use tower::ServiceExt;
         let dashboard_html = axum::body::to_bytes(dashboard.into_body(), usize::MAX).await.unwrap();
         assert!(std::str::from_utf8(&dashboard_html).unwrap().contains("action=\"/api/auth/logout\""));
 
-        let logout = app.clone().oneshot(Request::builder().method("POST").uri("/api/auth/logout").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, &session_cookie).body(Body::empty()).unwrap()).await.unwrap();
+        let logout = app.clone().oneshot(Request::builder().method("POST").uri("/api/auth/logout").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, &session_cookie).header(header::CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap()).await.unwrap();
 
-        assert_eq!(logout.status(), StatusCode::SEE_OTHER);
-        assert_eq!(logout.headers()[header::LOCATION], "/login");
+        assert_eq!(logout.status(), StatusCode::OK);
         let expired_cookie = logout.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(expired_cookie.starts_with("session="));
         assert!(expired_cookie.contains("Max-Age=0"));
         assert!(expired_cookie.contains("Path=/"));
         assert!(expired_cookie.contains("HttpOnly"));
         assert!(expired_cookie.contains("SameSite=Lax"));
+        let logout_body = axum::body::to_bytes(logout.into_body(), usize::MAX).await.unwrap();
+        let logout_body: serde_json::Value = serde_json::from_slice(&logout_body).unwrap();
+        assert_eq!(logout_body, serde_json::json!({"ok": true, "data": {"redirectTo": "/login"}}));
 
         let session_required_response = app.oneshot(Request::builder().method("POST").uri("/api/profile/update").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header(header::COOKIE, &session_cookie).header(header::CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap()).await.unwrap();
 
@@ -732,7 +739,7 @@ use tower::ServiceExt;
         assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().contains("SameSite=Lax"));
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["redirectTo"], "/dashboard");
+        assert_eq!(body, serde_json::json!({"ok": true, "data": {"redirectTo": "/dashboard"}}));
     }
 
     #[tokio::test]
@@ -778,7 +785,8 @@ use tower::ServiceExt;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "invalid-request");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -830,7 +838,8 @@ use tower::ServiceExt;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "FORBIDDEN");
     }
 
     #[tokio::test]
@@ -892,7 +901,8 @@ use tower::ServiceExt;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "authentication-required");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "UNAUTHORIZED");
     }
 
     #[tokio::test]
@@ -903,6 +913,7 @@ use tower::ServiceExt;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "not-found");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "NOT_FOUND");
     }
 }

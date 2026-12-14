@@ -11,6 +11,7 @@ use super::validator::ImageValidator;
 use crate::api::error::{ApiErrorCode, api_error};
 use crate::api::profile::get_profile;
 use crate::api::profile::image::normalizer::ImageNormalizer;
+use crate::api::response::api_success;
 use crate::config::{DEFAULT_BANNER_KEY, DEFAULT_LOGO_KEY};
 use crate::storage::database::NewImage;
 use crate::{
@@ -117,7 +118,7 @@ pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(pr
         }
     }
 
-    StatusCode::NO_CONTENT.into_response()
+    api_success(StatusCode::OK, serde_json::json!({}))
 }
 
 async fn parse_multipart(mut multipart: Multipart, organization_id: i64) -> Result<UploadedImage, StatusCode> {

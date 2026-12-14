@@ -69,7 +69,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
     // No cookie means there is no session ID that we can use to authenticate
     // the request, so send the user to the login page.
     let Some(cookie) = jar.get("session") else {
-        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
     };
 
     let session_id = cookie.value();
@@ -98,7 +98,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // This is not a server error. From the application's perspective,
         // the request simply isn't authenticated anymore.
         Ok(None) => {
-            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
             return expire_session_cookie(response, &state.cookies);
         }
 
@@ -112,7 +112,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // out.
         Err(SessionError::Cache(error)) => {
             tracing::warn!("session cache error during authentication: {error}");
-            return create_authentication_response(is_api_request, StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again.");
         }
 
         // The session data existed, but we could not deserialize it.
@@ -129,7 +129,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
             // potentially be accessed by people or systems that should not
             // have access to authentication credentials.
             tracing::error!("session serialization error during authentication: {error}");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
         }
     };
 
@@ -158,7 +158,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
             if let Err(error) = state.session_manager.delete(&session.id).await {
                 tracing::warn!(?error, member_id = session.member_id, "failed to delete stale session");
             }
-            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::AuthenticationRequired, "Please sign in to continue.");
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
             return expire_session_cookie(response, &state.cookies);
         }
 
@@ -166,7 +166,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // authenticated member still exists or which organization they belong to.
         Err(error) => {
             tracing::error!(?error, member_id = session.member_id, "failed to load member and organization for authenticated request");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::ServerError, "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
         }
     };
 
@@ -334,6 +334,7 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "authentication-required");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "UNAUTHORIZED");
     }
 }

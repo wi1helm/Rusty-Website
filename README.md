@@ -27,6 +27,8 @@ Handlers use repository traits rather than depending directly on PostgreSQL. `Pr
 | `src/storage/object/` | Object-storage interface, S3 implementation, and default images |
 | `migrations/` | SQLx schema migrations |
 | `templates/`, `static/` | Askama templates and browser assets |
+| `static/js/api.js` | Shared JSON and multipart API requests |
+| `static/js/shared/` | Reusable browser and form helpers |
 
 ### Main routes
 

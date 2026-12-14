@@ -7,10 +7,10 @@
 // Elementet behöver en höjd i CSS. MapLibre GL JS laddas av globe.js som ES-modul.
 // Världen (punkter + regionträd) laddas en gång och delas av alla glober på sidan.
 
-import {RegionTree} from './region-tree.js';
+import {RegionTree} from './region_tree.js';
 import {createGlobe, focusPlace} from './globe.js';
-import {addCustomRegions} from './custom-regions.js';
-import {createAreaState} from './drawing-geometry.js';
+import {addCustomRegions} from './custom_regions.js';
+import {createAreaState} from './drawing_geometry.js';
 
 let worldPromise = null;
 let stylesPromise = null;
@@ -24,7 +24,7 @@ function loadStyles() {
             }
             const link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = '/assets/css/globe.css';
+            link.href = '/assets/css/components/globe.css';
             link.dataset.globeStyles = '';
             link.addEventListener('load', resolve, {once: true});
             link.addEventListener('error', resolve, {once: true});
@@ -38,11 +38,11 @@ function loadStyles() {
 async function loadWorld() {
     if (!worldPromise) {
         worldPromise = Promise.all([
-            import('./world-points.js'),
-            import('./world-regions.js'),
-            import('./landscape-points.js'),
-            import('./landscape-regions.js'),
-            import('./region-colors.js'),
+            import('./world_points.js'),
+            import('./world_regions.js'),
+            import('./landscape_points.js'),
+            import('./landscape_regions.js'),
+            import('./region_colors.js'),
         ]).then(([
                      {points: worldPoints},
                      {regions: worldRegions},
@@ -90,7 +90,7 @@ async function loadWorld() {
 
 /**
  * @param {HTMLElement|string} container
- * @param {{place?: string | [number, number], area?: {type: 'Polygon', coordinates: number[][][]}, onAreaChange?: (area: {type: 'Polygon', coordinates: number[][][]} | null) => void, navigation?: boolean, drawing?: boolean, toolbar?: boolean | {position?: string, className?: string, label?: string, labels?: Object<string, string>}, initialMode?: 'navigate' | 'draw', waterColor?: string, interactionIntent?: boolean | {enabled?: boolean, threshold?: number, decayMs?: number, scoreCap?: number, pointerActivityMs?: number, wheelCorrelationMs?: number, wheelZoomSensitivity?: number, weights?: Object<string, number>, debug?: boolean, onStateChange?: (state: Object) => void}} opts
+ * @param {{place?: string | [number, number], area?: {type: 'Polygon', coordinates: number[][][]}, onAreaChange?: (area: {type: 'Polygon', coordinates: number[][][]} | null) => void, navigation?: boolean, drawing?: boolean, toolbar?: boolean | {position?: string, className?: string, label?: string, labels?: Object<string, string>}, initialMode?: 'navigate' | 'draw', waterColor?: string, wheelZoomCooldownMs?: number}} opts
  *        place = region-id eller [lon, lat]; area = sparad GeoJSON-geometri
  */
 export async function mountGlobe(container, {
@@ -102,7 +102,7 @@ export async function mountGlobe(container, {
     toolbar = drawing,
     initialMode = 'navigate',
     waterColor,
-    interactionIntent = {},
+    wheelZoomCooldownMs = 500,
 } = {}) {
     const [{tree, regionColors, regionPalette}] = await Promise.all([loadWorld(), loadStyles()]);
     const areaState = createAreaState(area);
@@ -115,7 +115,7 @@ export async function mountGlobe(container, {
         drawing,
         toolbar,
         initialMode,
-        interactionIntent,
+        wheelZoomCooldownMs,
         waterColor,
         onAreaChange: geometry => {
             if (geometry) areaState.set(geometry);
@@ -134,7 +134,6 @@ export async function mountGlobe(container, {
         undo: () => interactions.undo(),
         clear: () => interactions.clear(),
         cancelDrawing: () => interactions.cancelDrawing(),
-        getInteractionIntent: () => interactions.getIntentState(),
         getArea: () => areaState.get(),
         destroy: () => map.remove(),
     };
@@ -157,4 +156,4 @@ export function mountAll(root = document) {
     );
 }
 
-export {RegionTree} from './region-tree.js';
+export {RegionTree} from './region_tree.js';

@@ -4,41 +4,26 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 use crate::services::rate_limiter::RateLimitError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ApiErrorCode {
-    InvalidRequest,
-    AuthenticationRequired,
+    Validation,
+    Unauthorized,
     Forbidden,
     NotFound,
     Conflict,
-    PayloadTooLarge,
-    UnsupportedMediaType,
-    ServiceUnavailable,
-    ServerError,
-    RequestFailed,
     RateLimited,
-    InvalidEmail,
-    InvalidPassword,
-    InvalidName,
-    PasswordsMismatch,
-    InvalidSlug,
-    AccountCreated,
-    OrganizationExists,
-    RegistrationFailed,
-    InvalidCredentials,
-    InvalidGraph,
-    ProfileNotFound,
-    InvalidDisplayName,
-    InvalidAbout,
-    InvalidLink,
+    PayloadTooLarge,
+    Server,
 }
 
 #[derive(Serialize)]
 pub struct ApiErrorResponse {
+    pub ok: bool,
     pub error: ApiErrorDetail,
 }
 
@@ -46,20 +31,32 @@ pub struct ApiErrorResponse {
 pub struct ApiErrorDetail {
     pub code: ApiErrorCode,
     pub message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Copy)]
 struct StructuredApiError;
 
 pub fn api_error(status: StatusCode, code: ApiErrorCode, message: &'static str) -> Response {
-    let mut response = (status, Json(ApiErrorResponse { error: ApiErrorDetail { code, message } })).into_response();
+    api_error_with_fields(status, code, message, None)
+}
+
+pub fn validation_error(message: &'static str, fields: &[(&str, &str)]) -> Response {
+    let fields = fields.iter().map(|(field, reason)| ((*field).to_owned(), (*reason).to_owned())).collect();
+    api_error_with_fields(StatusCode::BAD_REQUEST, ApiErrorCode::Validation, message, Some(fields))
+}
+
+fn api_error_with_fields(status: StatusCode, code: ApiErrorCode, message: &'static str, fields: Option<BTreeMap<String, String>>) -> Response {
+    let error = ApiErrorDetail { code, message, fields };
+    let mut response = (status, Json(ApiErrorResponse { ok: false, error })).into_response();
     response.extensions_mut().insert(StructuredApiError);
     response
 }
 
 pub fn rate_limit_error(error: RateLimitError) -> Response {
     match error {
-        RateLimitError::Unavailable => api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again."),
+        RateLimitError::Unavailable => api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again."),
         RateLimitError::Exceeded { retry_after, .. } => {
             let mut response = api_error(StatusCode::TOO_MANY_REQUESTS, ApiErrorCode::RateLimited, "Too many attempts. Please try again later.");
             let seconds = retry_after.as_secs().saturating_add(u64::from(retry_after.subsec_nanos() > 0)).max(1).to_string();
@@ -83,16 +80,16 @@ pub async fn normalize_error_response(response: Response) -> Response {
     let status = response.status();
     let headers = response.headers().clone();
     let (code, message) = match status {
-        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => (ApiErrorCode::InvalidRequest, "The request could not be processed. Check the submitted information and try again."),
-        StatusCode::UNAUTHORIZED => (ApiErrorCode::AuthenticationRequired, "Please sign in to continue."),
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY | StatusCode::UNSUPPORTED_MEDIA_TYPE | StatusCode::METHOD_NOT_ALLOWED => (ApiErrorCode::Validation, "The request could not be processed. Check the submitted information and try again."),
+        StatusCode::UNAUTHORIZED => (ApiErrorCode::Unauthorized, "Please sign in to continue."),
         StatusCode::FORBIDDEN => (ApiErrorCode::Forbidden, "You are not allowed to perform this action."),
         StatusCode::NOT_FOUND => (ApiErrorCode::NotFound, "The requested resource was not found."),
         StatusCode::CONFLICT => (ApiErrorCode::Conflict, "The request conflicts with the current resource."),
         StatusCode::PAYLOAD_TOO_LARGE => (ApiErrorCode::PayloadTooLarge, "The uploaded content is larger than the allowed limit."),
-        StatusCode::UNSUPPORTED_MEDIA_TYPE => (ApiErrorCode::UnsupportedMediaType, "The submitted content type is not supported."),
-        StatusCode::SERVICE_UNAVAILABLE => (ApiErrorCode::ServiceUnavailable, "The service is temporarily unavailable. Please try again."),
-        _ if status.is_server_error() => (ApiErrorCode::ServerError, "Something went wrong. Please try again."),
-        _ => (ApiErrorCode::RequestFailed, "The request could not be completed."),
+        StatusCode::TOO_MANY_REQUESTS => (ApiErrorCode::RateLimited, "Too many requests. Please try again later."),
+        StatusCode::SERVICE_UNAVAILABLE => (ApiErrorCode::Server, "The service is temporarily unavailable. Please try again."),
+        _ if status.is_server_error() => (ApiErrorCode::Server, "Something went wrong. Please try again."),
+        _ => (ApiErrorCode::Validation, "The request could not be completed."),
     };
 
     let mut normalized = api_error(status, code, message);
@@ -116,7 +113,8 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "invalid-request");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "VALIDATION");
         assert!(body["error"]["message"].as_str().is_some());
     }
 
@@ -128,19 +126,19 @@ mod tests {
 
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "invalid-request");
+        assert_eq!(body["error"]["code"], "VALIDATION");
         assert!(body["error"]["message"].as_str().is_some());
     }
 
     #[tokio::test]
     async fn preserves_structured_errors_created_by_the_api_error_helper() {
-        let response = api_error(StatusCode::BAD_REQUEST, ApiErrorCode::InvalidEmail, "Please enter a valid email address.");
+        let response = api_error(StatusCode::BAD_REQUEST, ApiErrorCode::Validation, "Please enter a valid email address.");
 
         let response = normalize_error_response(response).await;
 
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "invalid-email");
+        assert_eq!(body["error"]["code"], "VALIDATION");
     }
 
     #[tokio::test]
@@ -153,6 +151,16 @@ mod tests {
         assert_eq!(response.headers()[header::RETRY_AFTER], "2");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"]["code"], "rate-limited");
+        assert_eq!(body["error"]["code"], "RATE_LIMITED");
+    }
+
+    #[tokio::test]
+    async fn validation_errors_include_field_reasons_in_the_shared_envelope() {
+        let response = validation_error("Check the submitted information.", &[("email", "Enter a valid email address.")]);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["fields"]["email"], "Enter a valid email address.");
     }
 }

@@ -4,56 +4,55 @@
 
 import { $ } from "../shared/helpers.js";
 import { getCurrentStatus } from "../shared/graph/graph.js";
-import { apiFetch } from "../shared/api.js";
+import {postJson} from "../api.js";
 import { showStatus } from "./status.js";
 
-
-async function postJson(url, body = undefined) {
-    const options = {
-        method: "POST",
-        headers: {}
-    };
-
-    if (body !== undefined) {
-        options.headers["Content-Type"] = "application/json";
-        options.body = JSON.stringify(body);
-    }
-
-    const { response } = await apiFetch(url, options);
-    return response;
-}
-
-
-async function saveProfileData(state) {
-    return postJson("/api/profile/update", {
+function savePayload(state) {
+    return {
         display_name: state.displayName,
         about: state.about,
-        links: state.links.map(link => ({
-            label: link.label,
-            url: link.url
-        }))
-    });
-}
-
-
-async function saveOrganizationGraph(state) {
-    return postJson("/api/profile/update-graph", {
-        positions: state.graph.positions.map(position => ({
+        links: state.links.map(({label, url}) => ({label, url})),
+        positions: state.graph.positions.map((position) => ({
             id: position.id,
             client_id: position.client_id,
             title: position.title,
             description: position.description,
             current_status: getCurrentStatus(position)?.status,
-            statuses: position.statuses.map(status => ({
-                status: status.status,
-                information: status.information
-            }))
+            statuses: position.statuses.map(({status, information}) => ({status, information}))
         })),
-        connections: state.graph.connections.map(connection => ({
-            from: connection.from,
-            to: connection.to
-        }))
+        connections: state.graph.connections.map(({from, to}) => ({from, to}))
+    };
+}
+
+function clearSaveErrors() {
+    document.querySelectorAll("[data-profile-save-error]").forEach((message) => {
+        message.textContent = "";
+        message.hidden = true;
     });
+    document.querySelectorAll("#display-name-input[aria-invalid], #about-input[aria-invalid]")
+        .forEach((input) => input.removeAttribute("aria-invalid"));
+}
+
+function showSaveError(error) {
+    let hasFieldMessage = false;
+    const feedback = [...document.querySelectorAll("[data-profile-save-error]")];
+    const inputs = {
+        display_name: $("#display-name-input"),
+        about: $("#about-input")
+    };
+
+    for (const [field, reason] of Object.entries(error.fields ?? {})) {
+        const message = feedback.find((element) => element.dataset.profileSaveError === field);
+        if (!message) continue;
+
+        message.textContent = reason;
+        message.hidden = false;
+        inputs[field]?.setAttribute("aria-invalid", "true");
+        message.closest("dialog")?.showModal();
+        hasFieldMessage = true;
+    }
+
+    if (!hasFieldMessage) showStatus(error.message);
 }
 
 
@@ -64,35 +63,21 @@ export function initSave(state) {
 
     saveButton.addEventListener("click", async () => {
         const originalText = saveButton.textContent;
-        let profileSaved = false;
 
         saveButton.disabled = true;
         saveButton.textContent = "Saving…";
 
         try {
-            // Save profile information.
-            const profileResponse = await saveProfileData(state);
-
-            if (!profileResponse.ok) {
-                throw new Error(`Profile save failed with status ${profileResponse.status}.`);
-            }
-            profileSaved = true;
-
-            // Save organization graph.
-            const graphResponse = await saveOrganizationGraph(state);
-
-            if (!graphResponse.ok) {
-                throw new Error(`Graph save failed with status ${graphResponse.status}.`);
+            clearSaveErrors();
+            const result = await postJson("/api/profile/update", savePayload(state));
+            if (!result.ok) {
+                showSaveError(result.error);
+                return;
             }
 
-            showStatus("Profile and organization graph saved. Reloading…");
-            window.location.reload();
-
-        } catch (error) {
-            console.error("Save failed:", error);
-            showStatus(profileSaved
-                ? `Profile details were saved, but the organization graph could not be saved. ${error.message}`
-                : error.message || "Could not save your profile. Please try again.");
+            showStatus("Profile and organization graph saved.");
+        } catch {
+            showStatus("Could not save your profile. Please try again.");
 
         } finally {
             saveButton.disabled = false;

@@ -1,0 +1,398 @@
+/* =========================================================
+   Organization graph
+========================================================= */
+
+.profile-graph-section {
+    width: 100%;
+}
+
+.organization-graph {
+    position: relative;
+    width: 100%;
+    height: 500px;
+    box-sizing: border-box;
+    overflow: hidden;
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+/* =========================================================
+   Toolbar
+========================================================= */
+
+.organization-graph-toolbar {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    z-index: 5;
+}
+
+.organization-graph-tool-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+
+    padding: 0.55rem 0.85rem;
+
+    color: var(--text);
+    background: var(--surface);
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.organization-graph-tool-button:hover {
+    background: var(--surface-hover);
+}
+
+.organization-graph-connect-button.is-active {
+    background: var(--accent-color);
+    color: white;
+}
+
+.organization-graph-position.is-connection-source {
+    outline: 3px solid var(--accent-color);
+    outline-offset: 4px;
+    cursor: crosshair;
+}
+
+.organization-graph-connect-button.is-active
+~ .organization-graph-positions {
+    cursor: crosshair;
+}
+
+/* =========================================================
+   Viewport
+
+   This is the fixed window through which the canvas is seen.
+========================================================= */
+
+.organization-graph-viewport {
+    position: absolute;
+    inset: 0;
+
+    overflow: auto;
+    overscroll-behavior: contain;
+
+    background-color: var(--surface);
+    background-image: radial-gradient(var(--border) 1px, transparent 1px);
+    background-size: 22px 22px;
+}
+
+.organization-graph-viewport:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+}
+
+/* =========================================================
+   Canvas
+
+   The canvas can become larger than the viewport.
+========================================================= */
+
+.organization-graph-canvas {
+    position: relative;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+    box-sizing: border-box;
+    padding: 5rem 1rem 1.5rem;
+}
+
+.organization-graph-placeholder {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 2;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+
+    width: 26rem;
+    max-width: calc(100% - 2rem);
+    padding: 1.75rem;
+    box-sizing: border-box;
+
+    color: var(--text);
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 5%);
+
+    text-align: center;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.organization-graph-placeholder[hidden] {
+    display: none;
+}
+
+.organization-graph-placeholder-icon {
+    display: grid;
+    place-items: center;
+
+    width: 3.25rem;
+    height: 3.25rem;
+
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    border-radius: 50%;
+}
+
+.organization-graph-placeholder-icon svg {
+    width: 1.75rem;
+    height: 1.75rem;
+}
+
+.organization-graph-empty-title {
+    margin: 0;
+
+    font-size: 1.1rem;
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+.organization-graph-empty-description {
+    max-width: 24rem;
+
+    color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+/* =========================================================
+   Connections
+========================================================= */
+
+.organization-graph-connections {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.organization-graph-connection {
+    fill: none;
+
+    stroke: #3b82f6;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+
+    opacity: 0.8;
+}
+
+
+/* =========================================================
+   Position layout
+========================================================= */
+
+.organization-graph-positions {
+    position: relative;
+    z-index: 1;
+
+    width: 100%;
+    min-height: 100%;
+
+    box-sizing: border-box;
+}
+
+
+/* =========================================================
+   Position cards
+========================================================= */
+
+.organization-graph-position {
+    position: absolute;
+
+    width: 220px;
+    min-height: 190px;
+
+    box-sizing: border-box;
+    padding: 1.5rem 1.25rem;
+
+    background: var(--surface);
+    color: var(--text);
+
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    text-align: center;
+    font: inherit;
+
+    cursor: pointer;
+
+    box-shadow: 0 2px 5px rgb(0 0 0 / 4%);
+
+    transition:
+            transform 0.18s ease,
+            border-color 0.18s ease,
+            box-shadow 0.18s ease;
+}
+
+.organization-graph-position:hover {
+    transform: translateY(-3px);
+
+    border-color: var(--primary);
+
+    box-shadow: 0 8px 20px rgb(0 0 0 / 8%);
+}
+
+.organization-graph-position:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+}
+
+.organization-graph-positions.is-layout-pending {
+    visibility: hidden;
+}
+
+/* =========================================================
+   Position status
+========================================================= */
+
+.organization-graph-position-status {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+
+    font-size: 0.65rem;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+
+    line-height: 1;
+
+    pointer-events: none;
+}
+
+/* Open */
+
+.organization-graph-position-status[data-status="open"] {
+    color: #16a34a;
+}
+
+/* Filled */
+
+.organization-graph-position-status[data-status="filled"] {
+    color: #3b82f6;
+}
+
+/* Closed */
+
+.organization-graph-position-status[data-status="closed"] {
+    color: #dc2626;
+}
+
+/* Archived */
+
+.organization-graph-position-status[data-status="archived"] {
+    color: #888888;
+}
+
+/* =========================================================
+   Position icon
+========================================================= */
+
+.organization-graph-position-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 46px;
+    height: 46px;
+
+    flex-shrink: 0;
+
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+
+    border-radius: 50%;
+}
+
+.organization-graph-position-icon svg {
+    width: 23px;
+    height: 23px;
+
+    stroke: currentColor;
+    stroke-width: 1.7;
+}
+
+
+/* =========================================================
+   Position title
+========================================================= */
+
+.organization-graph-position-title {
+    margin: 0;
+
+    max-width: 100%;
+
+    font-size: 1rem;
+    font-weight: 650;
+
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+
+    overflow-wrap: anywhere;
+}
+
+
+/* =========================================================
+   Position skeleton
+========================================================= */
+
+.position-card-skeleton {
+    display: flex;
+    justify-content: center;
+
+    width: 100%;
+    margin-top: 0.1rem;
+}
+
+.position-card-skeleton-line {
+    display: block;
+
+    width: 55%;
+    height: 5px;
+
+    background: var(--border);
+    border-radius: 4px;
+
+    opacity: 0.8;
+}
+
+/* =========================================================
+   Responsive
+========================================================= */
+
+@media (min-width: 601px) {
+    .organization-graph {
+        height: 650px;
+    }
+
+    .organization-graph-canvas {
+        padding: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .organization-graph-position,
+    .organization-graph-add-button {
+        transition: none;
+    }
+}

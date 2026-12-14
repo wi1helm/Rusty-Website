@@ -2,10 +2,10 @@
 
 import {access, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {RegionTree} from '../../static/js/globe/region-tree.js';
+import {RegionTree} from '../../static/js/globe/region_tree.js';
 
 const GLOBE_DIR = new URL('../../static/js/globe/', import.meta.url);
-const OUTPUT = new URL('../../static/js/globe/region-colors.js', import.meta.url);
+const OUTPUT = new URL('../../static/js/globe/region_colors.js', import.meta.url);
 const DEFAULT_TOLERANCE = 1e-5;
 const GRAYSCALE_MIN = 210;
 const GRAYSCALE_MAX = 245;
@@ -336,11 +336,11 @@ async function loadPreviousColors() {
 
 async function generate() {
     const [worldPoints, worldRegions, landscapePoints, landscapeRegions, {addCustomRegions}] = await Promise.all([
-        import(new URL('world-points.js', GLOBE_DIR)),
-        import(new URL('world-regions.js', GLOBE_DIR)),
-        import(new URL('landscape-points.js', GLOBE_DIR)),
-        import(new URL('landscape-regions.js', GLOBE_DIR)),
-        import(new URL('custom-regions.js', GLOBE_DIR)),
+        import(new URL('world_points.js', GLOBE_DIR)),
+        import(new URL('world_regions.js', GLOBE_DIR)),
+        import(new URL('landscape_points.js', GLOBE_DIR)),
+        import(new URL('landscape_regions.js', GLOBE_DIR)),
+        import(new URL('custom_regions.js', GLOBE_DIR)),
     ]);
     const tree = geometryData(
         {world: worldPoints.points, landscape: landscapePoints.points},

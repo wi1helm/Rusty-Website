@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Genererar två filer från Natural Earth 50m land (public domain):
-//   static/js/globe/world-points.js   = alla punkter   points[id] = [lon, lat]
-//   static/js/globe/world-regions.js  = regionträdet   (just nu bara roten "jorden")
+//   static/js/globe/world_points.js   = alla punkter   points[id] = [lon, lat]
+//   static/js/globe/world_regions.js  = regionträdet   (just nu bara roten "jorden")
 //
 // En ring är en lista av punkt-id:n; sista kopplas automatiskt till första.
 // Varje landmassa/ö är en egen ring med egna punkter.
@@ -52,14 +52,14 @@ const pointsJs =
     `export const points = [\n${points.map((p) => JSON.stringify(p)).join(',\n')}\n];\n`;
 
 const regionsJs =
-    header('Regionträd. Ringar refererar till punkt-id:n i world-points.js.') +
+    header('Regionträd. Ringar refererar till punkt-id:n i world_points.js.') +
     `export const regions = {\n  jorden: {\n    name: 'Jorden',\n    parent: null,\n    rings: [\n` +
     rings.map((r) => `      ${JSON.stringify(r)}`).join(',\n') +
     `\n    ],\n  },\n};\n`;
 
 await mkdir(OUT_DIR, {recursive: true});
-await writeFile(OUT_DIR + 'world-points.js', pointsJs);
-await writeFile(OUT_DIR + 'world-regions.js', regionsJs);
+await writeFile(OUT_DIR + 'world_points.js', pointsJs);
+await writeFile(OUT_DIR + 'world_regions.js', regionsJs);
 
 console.log(`Punkter: ${points.length}, ringar: ${rings.length}`);
-console.log(`world-points.js ${(pointsJs.length / 1024).toFixed(0)} kB, world-regions.js ${(regionsJs.length / 1024).toFixed(0)} kB`);
+console.log(`world_points.js ${(pointsJs.length / 1024).toFixed(0)} kB, world_regions.js ${(regionsJs.length / 1024).toFixed(0)} kB`);

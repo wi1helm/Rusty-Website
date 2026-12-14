@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
+use super::graph::{NewPosition, NewPositionConnection};
 use crate::storage::database::repositories::DatabaseError;
 
 #[async_trait]
@@ -12,6 +13,11 @@ pub trait ProfileRepository: Send + Sync {
     ///
     /// Returns `false` when the profile does not exist.
     async fn update_profile_with_links(&self, organization_id: i64, member_id: i64, profile: UpdateProfile, links: Vec<NewLink>) -> Result<bool, DatabaseError>;
+
+    /// Atomically updates profile fields, links, positions, statuses, and connections.
+    ///
+    /// Returns `false` when the organization profile does not exist.
+    async fn update_profile_and_graph_atomically(&self, organization_id: i64, member_id: i64, profile: UpdateProfile, links: Vec<NewLink>, positions: Vec<NewPosition>, connections: Vec<NewPositionConnection>) -> Result<bool, DatabaseError>;
 
     /// Updates the profile image and returns `None` when the organization profile does not exist.
     async fn update_profile_image(&self, image: NewImage) -> Result<Option<Image>, DatabaseError>;

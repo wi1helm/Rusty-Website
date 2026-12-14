@@ -1,0 +1,30 @@
+/* organization.css */
+.welcome {
+    flex: 1;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    text-align: center;
+    padding: clamp(1rem, 5vw, 2rem);
+}
+
+.welcome h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(2rem, 7vw, 2.5rem);
+}
+
+.welcome p {
+    margin: 0 0 2rem;
+
+    color: var(--muted);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1rem;
+}

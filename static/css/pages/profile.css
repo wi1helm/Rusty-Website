@@ -1,0 +1,302 @@
+/* =========================================================
+   profile.css  (SHARED: public + protected pages)
+   Display only. No editing controls in here.
+   Load this first; editor pages add profile_editor.css after.
+========================================================= */
+
+/* ---------- Layout ---------- */
+
+.profile-builder {
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 1rem;
+}
+
+.profile-box {
+    width: 100%;
+    max-width: 1080px;
+    min-width: 0;
+    margin-inline: auto;
+    box-sizing: border-box;
+    padding: 0;
+    overflow: hidden;
+}
+
+
+/* ---------- Banner ---------- */
+
+.profile-banner-wrap {
+    position: relative;
+    width: 100%;
+    height: 180px;
+    overflow: hidden;
+}
+
+.profile-banner {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+
+/* ---------- Header ---------- */
+
+.profile-header {
+    position: relative;
+}
+
+.profile-header-content {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.5rem;
+}
+
+.profile-logo-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 76px;
+    height: 76px;
+    flex: 0 0 auto;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.profile-logo {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.profile-identity {
+    min-width: 0;
+    flex: 1;
+    padding-top: 0.1rem;
+}
+
+.profile-name-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+}
+
+.profile-name-row h1 {
+    min-width: 0;
+    margin: 0;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.profile-legal-name {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+
+/* ---------- Link bar ---------- */
+
+.profile-link-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0 1.5rem 1.5rem;
+}
+
+.profile-link-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0.55rem 0.65rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition:
+            background 150ms ease,
+            border-color 150ms ease,
+            box-shadow 150ms ease;
+}
+
+.profile-link-item:hover {
+    border-color: var(--primary);
+}
+
+.profile-link-item:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.profile-link-anchor {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.profile-link-anchor:hover .profile-link-label {
+    color: var(--primary);
+}
+
+.profile-link-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+    color: var(--muted);
+}
+
+.profile-link-icon img {
+    display: block;
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+}
+
+.profile-link-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+
+/* ---------- Content sections ---------- */
+
+.profile-content {
+    position: relative;
+    padding: 0 1.5rem 1.5rem;
+}
+
+.profile-section {
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.profile-section h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.4;
+}
+
+.profile-section-description {
+    margin: 0.3rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.profile-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+
+/* ---------- About ---------- */
+
+.profile-about-section {
+    width: 100%;
+}
+
+.profile-about-content {
+    width: 100%;
+    min-height: 2rem;
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+
+
+/* ---------- Wider layouts ---------- */
+
+@media (min-width: 641px) {
+
+    .profile-builder {
+        padding: 3rem 1.5rem;
+    }
+
+    .profile-banner-wrap {
+        height: 260px;
+    }
+
+    .profile-header-content {
+        align-items: center;
+        gap: 1.5rem;
+        padding: 2rem;
+    }
+
+    .profile-logo-wrap {
+        width: 96px;
+        height: 96px;
+    }
+
+    .profile-name-row {
+        align-items: center;
+    }
+
+    .profile-name-row h1 {
+        font-size: 2rem;
+    }
+
+    .profile-identity {
+        padding-top: 0;
+    }
+
+    .profile-link-bar {
+        justify-content: center;
+        gap: 0.75rem;
+        padding: 0 2rem 2rem;
+    }
+
+    .profile-link-item {
+        gap: 0.65rem;
+        padding: 0.6rem 0.85rem;
+    }
+
+    .profile-link-anchor {
+        gap: 0.6rem;
+    }
+
+    .profile-link-label {
+        font-size: 0.9rem;
+    }
+
+    .profile-content {
+        padding: 0 2rem 2rem;
+    }
+
+    .profile-section {
+        padding: 2rem 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-link-item {
+        transition: none;
+    }
+}
