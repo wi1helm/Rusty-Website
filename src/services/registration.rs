@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+use uuid::Uuid;
+
 use crate::{
     auth::{AuthenticationError, Authenticator, password::PasswordService, session::Session},
     storage::{
@@ -7,6 +10,42 @@ use crate::{
         database::{CreateMemberError, DatabaseError, MemberRepository, NewMember, NewOrganization, OrganizationRegistrationError, OrganizationRegistrationRepository, OrganizationRepository, Role},
     },
 };
+
+/// Converts an organization name into a stable, URL-safe slug.
+pub(crate) fn organization_slug_from_name(name: &str) -> String {
+    let mut slug = String::new();
+    for character in name.nfkd().flat_map(char::to_lowercase) {
+        if is_combining_mark(character) {
+            continue;
+        }
+
+        let transliteration = match character {
+            'æ' => Some("ae"),
+            'ø' => Some("o"),
+            'ß' => Some("ss"),
+            'ł' => Some("l"),
+            'đ' | 'ð' => Some("d"),
+            'þ' => Some("th"),
+            _ => None,
+        };
+        if let Some(transliteration) = transliteration {
+            slug.push_str(transliteration);
+        } else if character.is_ascii_alphanumeric() {
+            slug.push(character);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+
+    slug.trim_matches('-').to_owned()
+}
+
+/// Creates one alternate slug after a generated slug conflicts.
+pub(crate) fn organization_slug_fallback(slug: &str) -> String {
+    let readable_part = slug.chars().take(50).collect::<String>().trim_end_matches('-').to_owned();
+    let unique_part = Uuid::new_v4().simple().to_string().chars().take(12).collect::<String>();
+    format!("{readable_part}-{unique_part}")
+}
 
 pub struct RegistrationService {
     organization_registration: Arc<dyn OrganizationRegistrationRepository>,
@@ -47,7 +86,15 @@ impl RegistrationService {
     pub async fn register_organization(&self, organization: NewOrganization, email: String, password: String) -> Result<Session, RegistrationError> {
         let password_hash = self.passwords.hash_password(password).await.map_err(|error| RegistrationError::PasswordHash(error.to_string()))?;
         let owner = NewMember { email, password_hash, role: Role::Owner };
-        let (_, owner_id) = self.organization_registration.register_organization_with_owner_and_profile(organization, owner).await?;
+        let (_, owner_id) = match self.organization_registration.register_organization_with_owner_and_profile(organization.clone(), owner.clone()).await {
+            Ok(ids) => ids,
+            Err(OrganizationRegistrationError::OrganizationSlugAlreadyExists) => {
+                let mut fallback = organization;
+                fallback.slug = organization_slug_fallback(&fallback.slug);
+                self.organization_registration.register_organization_with_owner_and_profile(fallback, owner).await?
+            }
+            Err(error) => return Err(error.into()),
+        };
         self.login_created_member(owner_id).await
     }
 
@@ -259,7 +306,11 @@ mod tests {
         }
     }
 
-    struct FakeOrganizations;
+    #[derive(Default)]
+    struct FakeOrganizations {
+        slug_conflicts_remaining: AtomicI64,
+        attempted_slugs: Mutex<Vec<String>>,
+    }
 
     #[async_trait]
     impl OrganizationRepository for FakeOrganizations {
@@ -274,12 +325,16 @@ mod tests {
 
     #[async_trait]
     impl OrganizationRegistrationRepository for FakeOrganizations {
-        async fn register_organization_with_owner_and_profile(&self, _organization: NewOrganization, _owner: NewMember) -> Result<(i64, i64), OrganizationRegistrationError> {
+        async fn register_organization_with_owner_and_profile(&self, organization: NewOrganization, _owner: NewMember) -> Result<(i64, i64), OrganizationRegistrationError> {
+            self.attempted_slugs.lock().unwrap().push(organization.slug);
+            if self.slug_conflicts_remaining.try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| (remaining > 0).then_some(remaining - 1)).is_ok() {
+                return Err(OrganizationRegistrationError::OrganizationSlugAlreadyExists);
+            }
             Ok((1, 1))
         }
     }
 
-    fn setup() -> (RegistrationService, Arc<FakeCache>, Arc<FakeRepository>) {
+    fn setup() -> (RegistrationService, Arc<FakeCache>, Arc<FakeRepository>, Arc<FakeOrganizations>) {
         let cache = Arc::new(FakeCache::default());
         let members = Arc::new(FakeRepository::default());
         let session_repository: Arc<dyn SessionRepository> = cache.clone();
@@ -288,9 +343,10 @@ mod tests {
         let passwords = Arc::new(PasswordService::new(1));
         let sessions = Arc::new(SessionManager::new(session_repository));
         let authenticator = Arc::new(Authenticator::new(members_trait.clone(), sessions, passwords.clone()));
-        let registration_repository: Arc<dyn OrganizationRegistrationRepository> = Arc::new(FakeOrganizations);
-        let organization_repository: Arc<dyn OrganizationRepository> = Arc::new(FakeOrganizations);
-        (RegistrationService::new(registration_repository, organization_repository, members_trait, invitation_repository, authenticator, passwords), cache, members)
+        let organizations = Arc::new(FakeOrganizations::default());
+        let registration_repository: Arc<dyn OrganizationRegistrationRepository> = organizations.clone();
+        let organization_repository: Arc<dyn OrganizationRepository> = organizations.clone();
+        (RegistrationService::new(registration_repository, organization_repository, members_trait, invitation_repository, authenticator, passwords), cache, members, organizations)
     }
 
     fn invitation(code: &str) -> CachedInvitation {
@@ -298,9 +354,17 @@ mod tests {
         CachedInvitation { id: "invite-id".to_owned(), organization_id: 7, email: "joiner@example.com".to_owned(), role: Role::Recruiter, inviter_id: 12, code_hash: invitation_code_hash(code), code: code.to_owned(), expires_at: created_at + Duration::minutes(15), created_at }
     }
 
+    #[test]
+    fn slug_fallback_stays_within_the_url_length_limit() {
+        let fallback = organization_slug_fallback(&"a".repeat(63));
+
+        assert_eq!(fallback.len(), 63);
+        assert_eq!(fallback.rsplit('-').next().unwrap().len(), 12);
+    }
+
     #[tokio::test]
     async fn revoked_invitation_cannot_be_joined_and_successful_join_is_single_use() {
-        let (service, cache, members) = setup();
+        let (service, cache, members, _) = setup();
         let revoked_code = "a".repeat(32);
         cache.create_invitation(&invitation(&revoked_code), &revoked_code).await.unwrap();
         cache.revoke_invitation(7, "invite-id").await.unwrap();
@@ -317,7 +381,7 @@ mod tests {
 
     #[tokio::test]
     async fn invitation_is_restored_when_member_creation_fails_while_it_is_still_valid() {
-        let (service, cache, members) = setup();
+        let (service, cache, members, _) = setup();
         let now = Utc::now();
         members.members.lock().unwrap().push(Member { id: 2, organization_id: 7, email: "joiner@example.com".to_owned(), role: Role::Member, created_at: now, updated_at: now });
         let code = "e".repeat(32);
@@ -333,7 +397,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_joins_cannot_consume_the_same_invitation_twice() {
-        let (service, cache, members) = setup();
+        let (service, cache, members, _) = setup();
         let code = "d".repeat(32);
         cache.create_invitation(&invitation(&code), &code).await.unwrap();
         let service = Arc::new(service);
@@ -345,9 +409,36 @@ mod tests {
 
     #[tokio::test]
     async fn joining_fails_closed_when_the_cache_is_unavailable() {
-        let (service, cache, members) = setup();
+        let (service, cache, members, _) = setup();
         cache.unavailable.store(true, Ordering::SeqCst);
         assert!(matches!(service.join_organization("joiner@example.com", &"c".repeat(32), "long-enough-password".to_owned()).await, Err(RegistrationError::Cache(CacheError::Unavailable))));
         assert!(members.members.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn generated_organization_slug_uses_fallback_after_conflict() {
+        let (service, _, _, organizations) = setup();
+        organizations.slug_conflicts_remaining.store(1, Ordering::SeqCst);
+
+        service.register_organization(NewOrganization { name: "Example Organization".to_owned(), slug: "example-organization".to_owned() }, "owner@example.com".to_owned(), "long-enough-password".to_owned()).await.unwrap();
+
+        let attempted_slugs = organizations.attempted_slugs.lock().unwrap();
+        assert_eq!(attempted_slugs.len(), 2);
+        assert_eq!(attempted_slugs[0], "example-organization");
+        assert!(attempted_slugs[1].starts_with("example-organization-"));
+        let unique_part = attempted_slugs[1].rsplit('-').next().unwrap();
+        assert_eq!(unique_part.len(), 12);
+        assert!(unique_part.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[tokio::test]
+    async fn a_second_slug_conflict_stops_after_one_fallback() {
+        let (service, _, _, organizations) = setup();
+        organizations.slug_conflicts_remaining.store(2, Ordering::SeqCst);
+
+        let result = service.register_organization(NewOrganization { name: "Example Organization".to_owned(), slug: "example-organization".to_owned() }, "owner@example.com".to_owned(), "long-enough-password".to_owned()).await;
+
+        assert!(matches!(result, Err(RegistrationError::Organization(OrganizationRegistrationError::OrganizationSlugAlreadyExists))));
+        assert_eq!(organizations.attempted_slugs.lock().unwrap().len(), 2);
     }
 }

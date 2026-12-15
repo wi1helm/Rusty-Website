@@ -59,6 +59,7 @@ impl App {
             rate_limit_repository,
             invitation_repository,
             invitation_ttl_seconds: config.cache.invitation_ttl_seconds,
+            session_ttl: config.session_ttl,
             profile_image_repository,
             cookies: config.cookies,
             rate_limits: config.rate_limits,
@@ -123,9 +124,9 @@ impl App {
     // Application services
     // ─────────────────────────────────────────
 
-    fn build_session_manager(sessions: Arc<dyn SessionRepository>) -> Arc<SessionManager> {
+    fn build_session_manager(sessions: Arc<dyn SessionRepository>, ttl: std::time::Duration) -> Arc<SessionManager> {
         info!("Initializing session manager");
-        Arc::new(SessionManager::new(sessions))
+        Arc::new(SessionManager::with_ttl(sessions, ttl))
     }
 
     fn build_authenticator(members: Arc<dyn MemberRepository>, session_manager: Arc<SessionManager>, passwords: Arc<crate::auth::password::PasswordService>) -> Arc<Authenticator> {
@@ -136,7 +137,7 @@ impl App {
     fn build_router(dependencies: AppDependencies) -> Router {
         let passwords = Arc::new(crate::auth::password::PasswordService::new(dependencies.argon2_max_concurrency));
         let rate_limiter = Arc::new(crate::services::rate_limiter::RateLimiter::new(dependencies.rate_limit_repository, dependencies.rate_limits, dependencies.rate_limit_hmac_key, dependencies.trusted_proxies));
-        let session_manager = Self::build_session_manager(dependencies.session_repository);
+        let session_manager = Self::build_session_manager(dependencies.session_repository, dependencies.session_ttl);
         let authenticator = Self::build_authenticator(dependencies.member_repository.clone(), session_manager.clone(), passwords.clone());
 
         let profile_service = Arc::new(ProfileService::new(dependencies.organization_repository.clone(), dependencies.profile_repository.clone(), dependencies.graph_repository.clone(), dependencies.profile_image_repository.clone()));
@@ -179,6 +180,7 @@ struct AppDependencies {
     rate_limit_repository: Arc<dyn RateLimitRepository>,
     invitation_repository: Arc<dyn InvitationRepository>,
     invitation_ttl_seconds: u32,
+    session_ttl: std::time::Duration,
     profile_image_repository: Arc<dyn ProfileImageRepository>,
     cookies: CookieConfig,
     rate_limits: RateLimitConfig,
@@ -466,6 +468,7 @@ mod tests {
             rate_limit_repository: fake.clone(),
             invitation_repository: fake.clone(),
             invitation_ttl_seconds: 900,
+            session_ttl: Duration::from_secs(86_400),
             profile_image_repository: fake.clone(),
             cookies: CookieConfig { secure: false, http_only: true, same_site: CookieSameSite::Lax },
             rate_limits: crate::config::RateLimitConfig { public_read_ip_limit: 2, public_page_read_ip_limit: 2, ..crate::config::RateLimitConfig::default() },
@@ -852,6 +855,7 @@ mod tests {
         assert!(html.contains("Register your organization"));
         assert!(!html.contains("An organization with that URL already exists."));
         assert!(html.contains("action=\"/api/organizations/registration\""));
+        assert!(!html.contains("name=\"slug\""));
         assert!(!html.contains("data-api-action"));
     }
 

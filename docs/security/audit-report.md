@@ -73,7 +73,7 @@ Priorities are qualitative, not CVSS scores. “Confirmed” means visible in re
 ### P3 — Sessions cannot be revoked across devices; recovery is absent (`AUDIT-003`, `AUDIT-008`)
 
 - **Status:** Current-session logout is implemented; broader revocation and password recovery are not.
-- **Evidence:** `POST /api/auth/logout` deletes the current Redis session and expires the cookie. Sessions otherwise have a 24-hour TTL. No password reset/recovery route or “revoke all sessions” workflow was found.
+- **Evidence:** `POST /api/auth/logout` deletes the current Redis session and expires the cookie. Sessions default to a 24-hour TTL, configurable through `SESSION_TTL_SECONDS`. No password reset/recovery route or “revoke all sessions” workflow was found.
 - **Impact:** A stolen session remains usable until expiry or individual logout. Users who lose a password may lose access if recovery is in product scope.
 - **TODO:** Decide recovery requirements; if implemented, use verified delivery, single-use expiring reset tokens, generic responses, rate limits, and session revocation after reset.
 

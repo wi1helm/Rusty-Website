@@ -17,7 +17,7 @@ The items below are summarized from the [security and architecture review](secur
 | `AUDIT-022` | P3 · Test gap | Add database-backed member/invitation tests, including permissions, cross-organization IDs, concurrent owner changes, and invitation lifecycle. | Confirmed integration-coverage gap. |
 | `AUDIT-021` | P3 · Authentication | Measure login timing for known and unknown accounts; consider dummy password verification while preserving generic errors and rate limits. | Plausible side channel; not measured over HTTP. |
 | `AUDIT-007` | P3 · Privacy decision | Decide whether account privacy requires more uniform registration behavior, verification, or another mitigation. | Registration responses still differ; impact is a product/privacy tradeoff. |
-| `AUDIT-003`, `AUDIT-008` | P3 · Product / account recovery | Decide whether password recovery and revocation of all sessions are in scope; define secure token and session-revocation behavior if added. | Sessions expire after 24 hours; current-session logout exists, but recovery and revoke-all are not implemented. |
+| `AUDIT-003`, `AUDIT-008` | P3 · Product / account recovery | Decide whether password recovery and revocation of all sessions are in scope; define secure token and session-revocation behavior if added. | Sessions default to 24 hours and the lifetime is configurable; current-session logout exists, but recovery and revoke-all are not implemented. |
 | `AUDIT-011` | P3 · Reliability | Serialize concurrent image replacement or reconcile orphaned objects, with a concurrent-upload test. | Plausible race; concurrency not tested. |
 | `AUDIT-016` | P3 · Operations | Pin production infrastructure images to immutable releases or digests and update them through review. | Mutable image tags are present in configuration. |
 | `AUDIT-017` | P3 · Least privilege | Provision buckets/default objects separately and narrow runtime object-storage permissions; distinguish missing buckets from other failures. | Startup provisioning is coupled to app credentials. |
@@ -31,6 +31,13 @@ The items below are summarized from the [security and architecture review](secur
 | Legacy credentials | The current verifier accepts Argon2 password hashes; plaintext or malformed historical values fail as invalid credentials. | If accounts from the earlier plaintext-password implementation still exist, decide on a safe migration or password-reset path before carrying them forward. See [`src/auth/password.rs`](../src/auth/password.rs). |
 | Database migrations | There are eight SQLx up-migrations and no paired down-migrations. | Decide and document the development/production rollback, forward-fix, and backup/restore policy. See [`migrations/README.md`](../migrations/README.md). |
 | Phone layout and globe input | The responsive changes have not had a browser/device visual check. | Verify profile navigation, graph toolbar/nodes, and page scrolling at narrow phone widths; test the half-speed wheel behavior on a mouse and trackpad. See [globe interactions and phone layout](frontend/globe-interactions.md). |
+
+### Engineering follow-ups
+
+Organization slug generation now has a single replaceable fallback for a generated-slug conflict, and server session lifetime is configurable. Dashboard statistics remain deferred until the dashboard's product direction is ready:
+
+- Dashboard: decide what useful, trustworthy information belongs there before replacing the current placeholder metrics.
+- Test organization: move the application router tests from the inline `#[cfg(test)]` module to a sibling file after the surrounding app cleanup is done. See `src/app.rs`.
 
 ## Open questions
 

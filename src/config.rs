@@ -52,6 +52,7 @@ pub struct AppConfig {
     pub server: ServerConfig,
     pub database: DatabaseConfig,
     pub cache: CacheConfig,
+    pub session_ttl: Duration,
     pub object_storage: ObjectStorageConfig,
     pub cookies: CookieConfig,
     pub rate_limits: RateLimitConfig,
@@ -101,6 +102,7 @@ impl AppConfig {
         // Cache
         let cache_url = required("CACHE_URL", &mut errors);
         let invitation_ttl_seconds = positive_u32("INVITATION_TTL_SECONDS", 900, &mut errors);
+        let session_ttl = Duration::from_secs(positive_u64("SESSION_TTL_SECONDS", 86_400, &mut errors));
 
         // Object storage
         let s3_endpoint = required("S3_ENDPOINT", &mut errors);
@@ -171,6 +173,7 @@ impl AppConfig {
             server: ServerConfig { host: host.unwrap(), port: port.unwrap() },
             database: DatabaseConfig { url: database_url.unwrap() },
             cache: CacheConfig { url: cache_url.unwrap(), invitation_ttl_seconds },
+            session_ttl,
             object_storage: ObjectStorageConfig { endpoint: s3_endpoint.unwrap(), bucket: s3_bucket.unwrap(), access_key: s3_access_key.unwrap(), secret_key: s3_secret_key.unwrap() },
             cookies: CookieConfig::for_environment(environment),
             rate_limits,

@@ -18,6 +18,7 @@ Configuration tells the application where its supporting services are and which 
 | `DATABASE_URL` | PostgreSQL connection URL |
 | `CACHE_URL` | Redis connection URL |
 | `INVITATION_TTL_SECONDS` | Optional positive invitation lifetime in seconds; defaults to `900` |
+| `SESSION_TTL_SECONDS` | Optional positive server-side session lifetime in seconds; defaults to `86400` (24 hours) |
 | `S3_ENDPOINT` | S3-compatible API endpoint reachable from the app process |
 | `S3_BUCKET` | Bucket used for application objects |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Object-storage credentials |

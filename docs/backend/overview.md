@@ -20,6 +20,8 @@ flowchart TD
 
 The root router also applies request protections such as CSRF checks and security headers. Protected routes use the session cookie to find server-side session state before the handler proceeds.
 
+Organization registration derives its URL slug from the organization name and normalizes it to lowercase ASCII with common diacritics transliterated. If that generated slug is already in use, registration tries one fallback slug with a short random suffix; user-facing slug editing is not currently available. The dashboard still contains placeholder metrics; choose its product direction before replacing them with real data.
+
 ### Source map
 
 | Area | Responsibility |

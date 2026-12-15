@@ -6,8 +6,7 @@ use crate::storage::cache::{CacheError, SessionRepository};
 
 /// The amount of time a session remains valid in the session store.
 ///
-/// TODO: Decide whether this should eventually come from configuration.
-const SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24 * 1);
+const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24);
 
 /// Represents an authenticated session.
 ///
@@ -80,12 +79,18 @@ pub enum SessionError {
 /// implementation without changing the authentication code.
 pub struct SessionManager {
     sessions: Arc<dyn SessionRepository>,
+    ttl: Duration,
 }
 
 impl SessionManager {
     /// Creates a new session manager using the application's session repository.
     pub fn new(sessions: Arc<dyn SessionRepository>) -> Self {
-        Self { sessions }
+        Self::with_ttl(sessions, DEFAULT_SESSION_TTL)
+    }
+
+    /// Creates a session manager with the configured session lifetime.
+    pub fn with_ttl(sessions: Arc<dyn SessionRepository>, ttl: Duration) -> Self {
+        Self { sessions, ttl }
     }
 
     /// Creates a new authenticated session for a member.
@@ -101,7 +106,7 @@ impl SessionManager {
 
         let key = Self::cache_key(&session.id);
 
-        self.sessions.store_session(&key, &value, SESSION_TTL).await?;
+        self.sessions.store_session(&key, &value, self.ttl).await?;
 
         Ok(session)
     }
@@ -153,13 +158,12 @@ mod tests {
     /// difference -- this is the whole point of depending on the session repository
     /// rather than a concrete Redis type.
     ///
-    /// Note: this fake ignores TTL entirely, so it can prove
-    /// create/get/delete logic is correct, but says nothing about whether
-    /// real Redis expiry actually works. That needs a real-Redis
-    /// integration test later.
+    /// The fake records the TTL passed to the repository but does not simulate
+    /// Redis expiration; that still needs a real-Redis integration test.
     #[derive(Default)]
     struct FakeCache {
         store: Mutex<HashMap<String, Vec<u8>>>,
+        last_ttl: Mutex<Option<Duration>>,
     }
 
     #[async_trait]
@@ -168,7 +172,8 @@ mod tests {
             Ok(self.store.lock().unwrap().get(key).cloned())
         }
 
-        async fn store_session(&self, key: &str, value: &[u8], _ttl: Duration) -> Result<(), CacheError> {
+        async fn store_session(&self, key: &str, value: &[u8], ttl: Duration) -> Result<(), CacheError> {
+            *self.last_ttl.lock().unwrap() = Some(ttl);
             self.store.lock().unwrap().insert(key.to_string(), value.to_vec());
             Ok(())
         }
@@ -181,6 +186,16 @@ mod tests {
 
     fn manager_with_fake_cache() -> SessionManager {
         SessionManager::new(Arc::new(FakeCache::default()))
+    }
+
+    #[tokio::test]
+    async fn configured_ttl_is_passed_to_the_session_repository() {
+        let cache = Arc::new(FakeCache::default());
+        let manager = SessionManager::with_ttl(cache.clone(), Duration::from_secs(300));
+
+        manager.create(7).await.unwrap();
+
+        assert_eq!(*cache.last_ttl.lock().unwrap(), Some(Duration::from_secs(300)));
     }
 
     #[tokio::test]

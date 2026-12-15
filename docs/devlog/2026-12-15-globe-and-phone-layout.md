@@ -16,6 +16,10 @@ Wheel zoom no longer anchors to the pointer because MapLibre does not support po
 
 The homepage location chooser now uses the same on-demand `?` help as the position editor, replacing its permanent navigation note. Shared styling and dismissal behavior live in `static/css/components/contextual_help.css` and `static/js/shared/contextual_help.js`.
 
+## Follow-up — registration and dashboard TODOs
+
+Organization registration derives slugs from names, transliterates common accented characters, and uses one replaceable random-suffix fallback if the generated slug conflicts. User-facing slug editing and dashboard statistics are deferred until those product areas are ready; the dashboard keeps its existing placeholder metrics. Session lifetime is configurable with `SESSION_TTL_SECONDS` and remains 24 hours by default. See the [slug](../decisions/0005-organization-url-slugs.md), [dashboard](../decisions/0006-dashboard-statistics.md), and [session lifetime](../decisions/0007-session-lifetime-configuration.md) decisions.
+
 ## What surprised me
 
 The profile card and dialogs already have flexible widths; the more obvious phone overflow came from the workspace navigation and the graph toolbar.

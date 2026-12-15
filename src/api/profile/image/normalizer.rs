@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use axum::http::StatusCode;
-use image::{DynamicImage, ImageFormat};
+use image::{DynamicImage, ExtendedColorType, codecs::webp::WebPEncoder};
 
 use crate::storage::database::ImageType;
 
@@ -47,7 +47,6 @@ impl ImageNormalizer {
 
         let width = image.width();
         let height = image.height();
-        //TODO make a non generic webp encoder
         let data = Self::encode_webp(&image)?;
 
         Ok(NormalizedImage { image_type, data, content_type: "image/webp", width, height })
@@ -64,10 +63,26 @@ impl ImageNormalizer {
     }
 
     fn encode_webp(image: &DynamicImage) -> Result<Vec<u8>, ImageNormalizationError> {
+        let rgba = image.to_rgba8();
         let mut data = Cursor::new(Vec::new());
 
-        image.write_to(&mut data, ImageFormat::WebP).map_err(|_| ImageNormalizationError::Encode)?;
+        WebPEncoder::new_lossless(&mut data).encode(rgba.as_raw(), rgba.width(), rgba.height(), ExtendedColorType::Rgba8).map_err(|_| ImageNormalizationError::Encode)?;
 
         Ok(data.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webp_encoder_preserves_rgba_pixels() {
+        let image = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 127]).unwrap());
+
+        let encoded = ImageNormalizer::encode_webp(&image).unwrap();
+        let decoded = image::load_from_memory_with_format(&encoded, image::ImageFormat::WebP).unwrap();
+
+        assert_eq!(decoded.to_rgba8(), image.to_rgba8());
     }
 }

@@ -6,7 +6,7 @@ use crate::api::response::{ApiRedirectResponse, api_success};
 use crate::api::validation::{is_valid_email, is_valid_name, is_valid_password};
 use crate::auth::cookie::with_session_cookie;
 use crate::routes::is_reserved_organization_slug;
-use crate::services::registration::RegistrationError;
+use crate::services::registration::{RegistrationError, organization_slug_from_name};
 use crate::storage::database::{NewOrganization, OrganizationRegistrationError};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -82,7 +82,10 @@ pub async fn register(State(context): State<Context>, Json(input): Json<Registra
         }
     };
 
-    let slug = organization_slug_from_name(&validated.name);
+    let slug = organization_slug_from_name(&validated.name).chars().take(63).collect::<String>();
+    if slug.is_empty() {
+        return validation_error("Please choose an organization name that can be used in a URL.", &[("name", "Enter a name that contains letters or numbers.")]);
+    }
     if is_reserved_organization_slug(&slug) {
         return validation_error("That organization name uses a reserved URL. Please choose another name.", &[("name", "Choose a different organization name.")]);
     }
@@ -130,14 +133,6 @@ fn registration_error(error: OrganizationRegistrationError) -> (StatusCode, ApiE
     }
 }
 
-/// Generates the slug for an organization being registered.
-/// TODO: for now if the slug is taken we reject registration
-/// later on add ways to generate new unique slug instead like slug-1, slug-2!!
-// TODO handle non ascii char better then replacing with - "w-jerrest-l-ab" is not a nice slug fro "W Jerrestål AB"
-fn organization_slug_from_name(name: &str) -> String {
-    name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,7 +149,7 @@ mod tests {
 
     #[test]
     fn converts_special_characters_to_hyphens() {
-        assert_eq!(organization_slug_from_name("Acme & Sons!"), "acme---sons-");
+        assert_eq!(organization_slug_from_name("Acme & Sons!"), "acme-sons");
     }
 
     #[test]
@@ -164,7 +159,8 @@ mod tests {
 
     #[test]
     fn non_ascii_characters_are_replaced() {
-        assert_eq!(organization_slug_from_name("W Jerrestål AB"), "w-jerrest-l-ab");
+        assert_eq!(organization_slug_from_name("W Jerrestål AB"), "w-jerrestal-ab");
+        assert_eq!(organization_slug_from_name("Ærø & Søns"), "aero-sons");
     }
 
     #[test]

@@ -79,9 +79,7 @@ impl S3ObjectStorage {
         // Make sure the bucket exists.
         storage.ensure_bucket().await?;
 
-        // Make sure the default profile images exist. These assets are embedded at
-        // compile time, but their contents should also be checked as valid WebP files.
-        // TODO: Add a build/test check that both embedded defaults decode as WebP.
+        // Make sure the default profile images exist. These assets are embedded at compile time.
         storage.ensure_default_objects().await?;
 
         Ok(storage)
@@ -179,5 +177,15 @@ mod tests {
         let storage = S3ObjectStorage { client: Client::from_conf(client_config), bucket: "rusty-dev".to_owned() };
 
         assert_eq!(storage.profile_image_url("defaults/default_logo.webp"), "/images/defaults/default_logo.webp");
+    }
+
+    #[test]
+    fn embedded_default_images_decode_as_webp() {
+        for (name, data) in [("logo", include_bytes!("../../../static/defaults/default_logo.webp").as_slice()), ("banner", include_bytes!("../../../static/defaults/default_banner.webp").as_slice())] {
+            let image = image::load_from_memory_with_format(data, image::ImageFormat::WebP).unwrap_or_else(|error| panic!("embedded default {name} is not valid WebP: {error}"));
+
+            assert!(image.width() > 0, "embedded default {name} must have a non-zero width");
+            assert!(image.height() > 0, "embedded default {name} must have a non-zero height");
+        }
     }
 }
