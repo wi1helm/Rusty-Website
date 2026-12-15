@@ -1,8 +1,11 @@
 import {mountGlobe} from "../globe/index.js";
+import {bindContextualHelp} from "../shared/contextual_help.js";
 
 const elements = {
     globe: document.querySelector("#home-globe"),
     globeStatus: document.querySelector("#globe-status"),
+    locationHelpTrigger: document.querySelector("#home-location-help-trigger"),
+    locationHelpMessage: document.querySelector("#home-location-guidance"),
     continueButton: document.querySelector("#continue-button"),
     keywordStage: document.querySelector("#keyword-stage"),
     keywordForm: document.querySelector("#keyword-search-form"),
@@ -13,6 +16,12 @@ const elements = {
     resultsSummary: document.querySelector("#results-summary"),
     progressSteps: [...document.querySelectorAll("[data-search-step]")],
 };
+
+bindContextualHelp(
+    elements.locationHelpTrigger,
+    elements.locationHelpMessage,
+    document
+);
 
 const stepOrder = ["area", "keywords", "results"];
 const scrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches

@@ -7,6 +7,7 @@ import {
 
 import { renderGraph } from "../shared/graph/graph_renderer.js";
 import { createClientId } from "../shared/helpers.js";
+import { bindContextualHelp } from "../shared/contextual_help.js";
 import { mountGlobe } from "../globe/index.js";
 import {
     createStatusDrafts,
@@ -54,6 +55,12 @@ export function initGraph(state) {
         ),
         locationStatus: document.querySelector(
             "#position-location-status"
+        ),
+        locationHelpTrigger: document.querySelector(
+            "#position-location-help-trigger"
+        ),
+        locationHelpMessage: document.querySelector(
+            "#position-location-guidance"
         )
     };
 
@@ -72,6 +79,8 @@ export function initGraph(state) {
         !elements.locationPanel ||
         !elements.locationMap ||
         !elements.locationStatus ||
+        !elements.locationHelpTrigger ||
+        !elements.locationHelpMessage ||
         !elements.statusSelect
     ) {
         console.warn("Could not initialize organization graph.");
@@ -86,6 +95,7 @@ export function initGraph(state) {
         statusDrafts: {},
         dirtyStatusDrafts: new Set(),
         locationArea: null,
+        locationView: null,
         locationGlobe: null,
         locationGlobePromise: null,
         locationMountGeneration: 0,
@@ -148,6 +158,7 @@ function bindAddPosition(editor) {
         editor.statusDrafts = {};
         editor.dirtyStatusDrafts = new Set();
         editor.locationArea = null;
+        editor.locationView = null;
 
         openNewPositionDialog(
             elements.form,
@@ -400,6 +411,7 @@ function openPositionEditor(editor, position) {
     editor.statusDrafts = createStatusDrafts(position?.statuses);
     editor.dirtyStatusDrafts = new Set();
     editor.locationArea = editor.statusDrafts.open?.location ?? null;
+    editor.locationView = editor.statusDrafts.open?.locationView ?? null;
 
     openEditPositionDialog(
         position,
@@ -417,12 +429,24 @@ function openPositionEditor(editor, position) {
 
 
 function bindLocationGlobe(editor) {
-    const { dialog, locationMap, locationStatus } = editor.elements;
+    const {
+        dialog,
+        locationMap,
+        locationStatus,
+        locationHelpTrigger,
+        locationHelpMessage
+    } = editor.elements;
+    const closeLocationHelp = bindContextualHelp(
+        locationHelpTrigger,
+        locationHelpMessage,
+        document
+    );
     editor.showLocationGlobe = showLocationGlobe;
 
     dialog.addEventListener("close", () => {
         if (editor.locationGlobe) {
             editor.locationArea = editor.locationGlobe.getArea();
+            editor.locationView = editor.locationGlobe.getView();
             editor.locationGlobe.destroy();
             editor.locationGlobe = null;
         }
@@ -430,6 +454,7 @@ function bindLocationGlobe(editor) {
         editor.locationMountGeneration += 1;
         editor.locationGlobePromise = null;
         locationStatus.hidden = true;
+        closeLocationHelp();
     });
 
     async function showLocationGlobe() {
@@ -441,7 +466,11 @@ function bindLocationGlobe(editor) {
 
         locationStatus.hidden = true;
         const generation = editor.locationMountGeneration;
-        const promise = mountGlobe(locationMap, {area: editor.locationArea, drawing: true});
+        const promise = mountGlobe(locationMap, {
+            area: editor.locationArea,
+            view: editor.locationView,
+            drawing: true
+        });
         editor.locationGlobePromise = promise;
 
         try {
@@ -492,6 +521,7 @@ function bindStatusSelection(editor) {
 
         if (previousStatus) {
             captureLocationArea(editor);
+            captureLocationView(editor);
             saveStatusDraft(editor, previousStatus);
         }
 
@@ -528,7 +558,13 @@ function saveStatusDraft(editor, status) {
         return;
     }
 
-    saveInformationDraft(editor.statusDrafts, status, field.value, editor.locationArea);
+    saveInformationDraft(
+        editor.statusDrafts,
+        status,
+        field.value,
+        editor.locationArea,
+        status === "open" ? editor.locationView : undefined
+    );
     editor.dirtyStatusDrafts.add(status);
 }
 
@@ -536,6 +572,13 @@ function saveStatusDraft(editor, status) {
 function captureLocationArea(editor) {
     if (editor.locationGlobe) {
         editor.locationArea = editor.locationGlobe.getArea();
+    }
+}
+
+
+function captureLocationView(editor) {
+    if (editor.locationGlobe) {
+        editor.locationView = editor.locationGlobe.getView();
     }
 }
 
@@ -661,6 +704,7 @@ function bindPositionForm(editor) {
         formError.hidden = true;
 
         captureLocationArea(editor);
+        captureLocationView(editor);
         saveStatusDraft(editor, statusSelect.value);
 
         let position;

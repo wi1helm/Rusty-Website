@@ -3,14 +3,86 @@
 import * as maplibregl from '../vendor/maplibre-gl/maplibre-gl.mjs';
 import {createAreaState, polygonToFeature, traceToPolygon, unwrapLongitudes} from './drawing_geometry.js';
 import {WheelZoomCooldown} from './wheel_zoom.js';
+import {copyGlobeView} from './view_state.js';
 
 const MAX_MERCATOR_LATITUDE = 85.0511;
 const WHEEL_ZOOM_SENSITIVITY = 250;
 const MAX_SURFACE_PROJECTION_ERROR = 1.5;
+const PAGE_SCROLL_FACTOR = 0.5;
+const DRAWING_CLOSURE_RADIUS = 48;
+const DRAWING_CLOSURE_DIRECTION_COSINE = Math.cos(Math.PI / 4);
 
-export function createGlobeWheelAction({canvas, map, zoomCooldown}) {
+export function isWithinDrawingClosure(position, startPosition, radius = DRAWING_CLOSURE_RADIUS) {
+    return Boolean(position && startPosition)
+        && Math.hypot(position[0] - startPosition[0], position[1] - startPosition[1]) <= radius;
+}
+
+function isMovingTowardDrawingClosure(position, previousPosition, startPosition) {
+    if (!position || !previousPosition || !startPosition) return false;
+    const movement = [position[0] - previousPosition[0], position[1] - previousPosition[1]];
+    const movementLength = Math.hypot(...movement);
+    if (movementLength === 0) return false;
+
+    let towardStart = [startPosition[0] - position[0], startPosition[1] - position[1]];
+    let towardStartLength = Math.hypot(...towardStart);
+    if (towardStartLength === 0) {
+        towardStart = [startPosition[0] - previousPosition[0], startPosition[1] - previousPosition[1]];
+        towardStartLength = Math.hypot(...towardStart);
+    }
+    if (towardStartLength === 0) return false;
+
+    const directionCosine = (movement[0] * towardStart[0] + movement[1] * towardStart[1])
+        / (movementLength * towardStartLength);
+    return directionCosine >= DRAWING_CLOSURE_DIRECTION_COSINE;
+}
+
+function wheelDeltaScale(event, canvas, scrollTarget) {
+    if (event.deltaMode === 1) return 16;
+    if (event.deltaMode === 2) return scrollTarget?.innerHeight || scrollTarget?.clientHeight || canvas.clientHeight || 800;
+    return 1;
+}
+
+function findWheelScrollTarget(canvas, horizontal, vertical) {
+    const view = canvas.ownerDocument?.defaultView;
+    let ancestor = canvas.parentElement;
+    while (ancestor) {
+        const style = view?.getComputedStyle?.(ancestor);
+        const overflowX = style?.overflowX ?? style?.overflow;
+        const overflowY = style?.overflowY ?? style?.overflow;
+        const canScrollHorizontally = horizontal !== 0 && /^(auto|scroll|overlay)$/.test(overflowX)
+            && ancestor.scrollWidth > ancestor.clientWidth;
+        const canScrollVertically = vertical !== 0 && /^(auto|scroll|overlay)$/.test(overflowY)
+            && ancestor.scrollHeight > ancestor.clientHeight;
+        if (canScrollHorizontally || canScrollVertically) return ancestor;
+        ancestor = ancestor.parentElement;
+    }
+    return view;
+}
+
+export function createGlobeWheelAction({canvas, map, zoomCooldown, canZoom = () => true}) {
+    const pageScrollTarget = canvas.ownerDocument?.defaultView;
+    const scrollPage = (event) => {
+        const shiftWheelUsesHorizontalAxis = event.shiftKey && event.deltaX === 0;
+        const horizontal = event.deltaX + (shiftWheelUsesHorizontalAxis ? event.deltaY : 0);
+        const vertical = shiftWheelUsesHorizontalAxis ? 0 : event.deltaY;
+        const scrollTarget = findWheelScrollTarget(canvas, horizontal, vertical);
+        if (!scrollTarget || typeof scrollTarget.scrollBy !== 'function') return false;
+        const scale = wheelDeltaScale(event, canvas, scrollTarget) * PAGE_SCROLL_FACTOR;
+        const left = horizontal * scale;
+        const top = vertical * scale;
+        if (left === 0 && top === 0) return false;
+
+        event.preventDefault();
+        scrollTarget.scrollBy({left, top, behavior: 'auto'});
+        return true;
+    };
+
     return (event) => {
-        if (event.deltaY === 0 || event.ctrlKey || event.metaKey || !zoomCooldown.canZoom()) return false;
+        if (event.ctrlKey || event.metaKey) return false;
+        if ((event.deltaY === 0 && event.deltaX === 0) || event.shiftKey
+            || !zoomCooldown.canZoom() || !canZoom()) {
+            return scrollPage(event);
+        }
 
         const bounds = canvas.getBoundingClientRect();
         const point = [event.clientX - bounds.left, event.clientY - bounds.top];
@@ -19,21 +91,21 @@ export function createGlobeWheelAction({canvas, map, zoomCooldown}) {
         try {
             around = map.unproject(point);
             if (!around || !Number.isFinite(around.lng) || !Number.isFinite(around.lat)
-                || around.lat < -90 || around.lat > 90) return false;
+                || around.lat < -90 || around.lat > 90) return scrollPage(event);
             projectedPoint = map.project(around);
         } catch {
-            return false;
+            return scrollPage(event);
         }
         if (!projectedPoint || !Number.isFinite(projectedPoint.x) || !Number.isFinite(projectedPoint.y)
             || Math.hypot(projectedPoint.x - point[0], projectedPoint.y - point[1]) > MAX_SURFACE_PROJECTION_ERROR) {
-            return false;
+            return scrollPage(event);
         }
 
         event.preventDefault();
         event.stopPropagation();
-        const deltaScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight || 800 : 1;
+        const deltaScale = wheelDeltaScale(event, canvas, pageScrollTarget);
         const delta = event.deltaY * deltaScale;
-        map.zoomTo(map.getZoom() - delta / WHEEL_ZOOM_SENSITIVITY, {duration: 0, around});
+        map.zoomTo(map.getZoom() - delta / WHEEL_ZOOM_SENSITIVITY, {duration: 0});
         return true;
     };
 }
@@ -100,7 +172,20 @@ function renderFeature(feature) {
     return feature;
 }
 
-function createInteractionController(map, {
+function fitArea(map, area) {
+    const ring = polygonToFeature(area)?.geometry.coordinates[0]?.slice(0, -1);
+    if (!ring?.length) return false;
+    const points = unwrapLongitudes(ring);
+    const longitudes = points.map(([longitude]) => longitude);
+    const latitudes = points.map(([, latitude]) => latitude);
+    map.fitBounds([
+        [Math.min(...longitudes), Math.min(...latitudes)],
+        [Math.max(...longitudes), Math.max(...latitudes)],
+    ], {padding: 40, maxZoom: 8, duration: 0});
+    return true;
+}
+
+export function createInteractionController(map, {
     areaState,
     onAreaChange,
     navigation,
@@ -118,11 +203,11 @@ function createInteractionController(map, {
         listeners.push(() => element.removeEventListener(type, handler, options));
     };
     const minimumSampleDistance = 4;
-    const closureTolerance = 10;
     let activePointerId = null;
     let activePanPointerId = null;
     let lastPanPosition = null;
     let startPosition = null;
+    let lastPointerPosition = null;
     let lastSamplePosition = null;
     let coordinates = [];
     let selectedArea = polygonToFeature(areaState.get());
@@ -152,7 +237,7 @@ function createInteractionController(map, {
     };
 
     const setTrace = (closed = false) => {
-        if (!coordinates.length) return;
+        if (!coordinates.length) return false;
         const firstCoordinate = coordinates[0];
         const lastCoordinate = coordinates[coordinates.length - 1];
         const lineCoordinates = closed && (lastCoordinate[0] !== firstCoordinate[0]
@@ -177,17 +262,16 @@ function createInteractionController(map, {
             } : null;
         }
         updateDrawing();
+        return Boolean(polygon);
     };
     const endGesture = () => {
         activePointerId = null;
+        lastPointerPosition = null;
         lastSamplePosition = null;
     };
-    const isNearStart = (event) => {
-        if (!startPosition) return false;
-        const bounds = canvas.getBoundingClientRect();
-        const x = event.clientX - bounds.left - startPosition[0];
-        const y = event.clientY - bounds.top - startPosition[1];
-        return Math.hypot(x, y) <= closureTolerance;
+    const releaseGesture = (pointerId) => {
+        endGesture();
+        if (canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
     };
     const updateTrace = (event, force = false) => {
         if (event.pointerId !== activePointerId) return;
@@ -226,10 +310,11 @@ function createInteractionController(map, {
         event.preventDefault();
         event.stopPropagation();
         activePointerId = event.pointerId;
+        const bounds = canvas.getBoundingClientRect();
+        lastPointerPosition = [event.clientX - bounds.left, event.clientY - bounds.top];
         lastSamplePosition = null;
         if (!coordinates.length) {
-            startPosition = [event.clientX - canvas.getBoundingClientRect().left,
-                event.clientY - canvas.getBoundingClientRect().top];
+            startPosition = [...lastPointerPosition];
             traceFeature = null;
         }
         canvas.setPointerCapture(event.pointerId);
@@ -244,9 +329,17 @@ function createInteractionController(map, {
             return;
         }
         if (event.pointerId !== activePointerId) return;
-        closeTarget = coordinates.length >= 3 && isNearStart(event);
+        const bounds = canvas.getBoundingClientRect();
+        const position = [event.clientX - bounds.left, event.clientY - bounds.top];
+        const movingTowardStart = isMovingTowardDrawingClosure(position, lastPointerPosition, startPosition);
+        lastPointerPosition = position;
+        const previousCloseTarget = closeTarget;
         updateTrace(event);
-        if (closeTarget) updateDrawing();
+        closeTarget = coordinates.length >= 3 && isWithinDrawingClosure(position, startPosition) && movingTowardStart;
+        if (closeTarget && coordinates.length >= 3 && setTrace(true)) {
+            zoomCooldown.recordDrawingComplete();
+            releaseGesture(event.pointerId);
+        } else if (closeTarget !== previousCloseTarget) updateDrawing();
     };
     const onPointerEnd = (event) => {
         if (event.pointerId === activePanPointerId) {
@@ -255,28 +348,12 @@ function createInteractionController(map, {
             return;
         }
         if (event.pointerId !== activePointerId) return;
-        const closed = event.type === 'pointerup' && coordinates.length >= 3 && isNearStart(event);
-        if (closed) setTrace(true);
-        else if (event.type === 'pointerup') updateTrace(event, true);
-        else {
-            coordinates = [];
-            traceFeature = null;
-            startPosition = null;
-            closeTarget = false;
-            updateDrawing();
-        }
-        endGesture();
-    };
-    const onDoubleClick = (event) => {
-        if (mode !== 'draw') return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (coordinates.length >= 3) setTrace(true);
+        cancelDrawing();
     };
     const onContextMenu = (event) => {
         if (mode === 'draw') event.preventDefault();
     };
-    const onWheel = createGlobeWheelAction({canvas, map, zoomCooldown});
+    const onWheel = createGlobeWheelAction({canvas, map, zoomCooldown, canZoom: () => !selectedArea});
     const onPageScroll = () => zoomCooldown.recordPageScroll();
     const cancelDrawing = () => {
         const pointerId = activePointerId;
@@ -287,9 +364,20 @@ function createInteractionController(map, {
         coordinates = [];
         traceFeature = null;
         startPosition = null;
+        lastPointerPosition = null;
         lastSamplePosition = null;
         closeTarget = false;
         updateDrawing();
+    };
+    const clear = () => {
+        cancelDrawing();
+        if (!selectedArea) return false;
+        pushHistory(selectedArea);
+        selectedArea = null;
+        areaState.clear();
+        onAreaChange?.(null);
+        updateDrawing();
+        return true;
     };
     const undo = () => {
         if (coordinates.length) {
@@ -305,16 +393,6 @@ function createInteractionController(map, {
         if (previous) areaState.set(previous);
         else areaState.clear();
         onAreaChange?.(areaState.get());
-        updateDrawing();
-        return true;
-    };
-    const clear = () => {
-        cancelDrawing();
-        if (!selectedArea) return false;
-        pushHistory(selectedArea);
-        selectedArea = null;
-        areaState.clear();
-        onAreaChange?.(null);
         updateDrawing();
         return true;
     };
@@ -340,9 +418,7 @@ function createInteractionController(map, {
                 button.classList.toggle('is-active', mode === name);
             }
         }
-        if (buttons.undo) buttons.undo.disabled = !coordinates.length && !history.length;
         if (buttons.clear) buttons.clear.disabled = !selectedArea && !coordinates.length;
-        if (buttons.cancel) buttons.cancel.disabled = !coordinates.length && activePointerId === null;
     };
     const createToolbar = () => {
         if (toolbar === false || (!navigation && !drawing)) return;
@@ -350,9 +426,7 @@ function createInteractionController(map, {
         const labels = {
             navigate: 'Navigate',
             draw: 'Draw',
-            undo: 'Undo',
             clear: 'Clear',
-            cancel: 'Cancel',
             ...options.labels,
         };
         toolbarElement = document.createElement('div');
@@ -362,7 +436,7 @@ function createInteractionController(map, {
         toolbarElement.setAttribute('aria-label', options.label ?? 'Globe tools');
         const actions = [
             ...(navigation ? ['navigate'] : []),
-            ...(drawing ? ['draw', 'undo', 'clear', 'cancel'] : []),
+            ...(drawing ? ['draw', 'clear'] : []),
         ];
         for (const name of actions) {
             const button = document.createElement('button');
@@ -374,9 +448,7 @@ function createInteractionController(map, {
             if (name === 'navigate' || name === 'draw') button.setAttribute('aria-pressed', 'false');
             listen(button, 'click', () => {
                 if (name === 'navigate' || name === 'draw') setMode(name);
-                else if (name === 'undo') undo();
                 else if (name === 'clear') clear();
-                else if (name === 'cancel') cancelDrawing();
             });
             buttons[name] = button;
             toolbarElement.append(button);
@@ -395,7 +467,6 @@ function createInteractionController(map, {
         pointerup: onPointerEnd,
         pointercancel: onPointerEnd,
         lostpointercapture: onPointerEnd,
-        dblclick: onDoubleClick,
         contextmenu: onContextMenu,
         wheel: onWheel,
     };
@@ -422,11 +493,12 @@ function createInteractionController(map, {
 }
 
 export function createGlobe({container, tree, place = null, area = null, onAreaChange = null, waterColor = '#2f6fb3', regionColors, regionPalette,
-    navigation = true, drawing = false, toolbar = false, initialMode = 'navigate', wheelZoomCooldownMs = 500}) {
+    navigation = true, drawing = false, toolbar = false, initialMode = 'navigate', wheelZoomCooldownMs = 500, view = null}) {
+    const initialView = copyGlobeView(view);
     const map = new maplibregl.Map({
         container,
-        center: [15, 30],
-        zoom: 1.5,
+        center: initialView?.center ?? [15, 30],
+        zoom: initialView?.zoom ?? 1.5,
         minZoom: 1.5,
         attributionControl: false,
         dragRotate: false,
@@ -544,13 +616,15 @@ export function createGlobe({container, tree, place = null, area = null, onAreaC
             filter: ['==', ['get', 'role'], 'start'],
             paint: {
                 'circle-radius': ['case', ['boolean', ['get', 'closeTarget'], false], 8, 6],
-                'circle-color': ['case', ['boolean', ['get', 'closeTarget'], false], '#16a34a', '#ffffff'],
-                'circle-stroke-color': '#172033',
-                'circle-stroke-width': 2,
+                'circle-color': '#ffffff',
+                'circle-stroke-color': ['case', ['boolean', ['get', 'closeTarget'], false], '#16a34a', '#172033'],
+                'circle-stroke-width': ['case', ['boolean', ['get', 'closeTarget'], false], 3, 2],
             },
         });
         draw();
-        if (place) focusPlace(map, tree, place, {duration: 0});
+        if (initialView) map.jumpTo(initialView);
+        else if (place) focusPlace(map, tree, place, {duration: 0});
+        else if (area) fitArea(map, area);
     });
 
     map.on('zoom', () => updateVisibility());

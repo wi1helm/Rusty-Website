@@ -18,11 +18,14 @@ const MAX_POSITIONS: usize = 500;
 const MAX_CONNECTIONS: usize = 5_000;
 const MAX_STATUS_INFORMATION_SIZE: usize = 10_000;
 const MAX_LOCATION_VERTICES: usize = 256;
+const MIN_LOCATION_VIEW_ZOOM: f64 = 1.5;
+const MAX_LOCATION_VIEW_ZOOM: f64 = 22.0;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(super) enum GraphValidationError {
     InvalidGraph,
     InvalidLocation,
+    InvalidLocationView,
     LocationNotAllowed,
     StatusInformationTooLarge,
 }
@@ -64,13 +67,53 @@ fn validate_status_information(status: PositionStatus, information: &Value) -> R
         return Err(GraphValidationError::StatusInformationTooLarge);
     }
 
-    let Some(location) = object.get("location") else {
-        return Ok(());
-    };
-    if status != PositionStatus::Open {
+    let location = object.get("location");
+    let location_view = object.get("locationView");
+    if status != PositionStatus::Open && (location.is_some() || location_view.is_some()) {
         return Err(GraphValidationError::LocationNotAllowed);
     }
-    validate_location(location)
+    if let Some(location) = location {
+        validate_location(location)?;
+    }
+    if let Some(view) = location_view {
+        if location.is_none() {
+            return Err(GraphValidationError::InvalidLocationView);
+        }
+        validate_location_view(view)?;
+    }
+    Ok(())
+}
+
+fn validate_location_view(view: &Value) -> Result<(), GraphValidationError> {
+    let invalid = || GraphValidationError::InvalidLocationView;
+    let Some(object) = view.as_object() else {
+        return Err(invalid());
+    };
+    if object.len() != 2 {
+        return Err(invalid());
+    }
+    let Some(center) = object.get("center").and_then(Value::as_array) else {
+        return Err(invalid());
+    };
+    if center.len() != 2 {
+        return Err(invalid());
+    }
+    let Some(longitude) = center[0].as_f64() else {
+        return Err(invalid());
+    };
+    let Some(latitude) = center[1].as_f64() else {
+        return Err(invalid());
+    };
+    let Some(zoom) = object.get("zoom").and_then(Value::as_f64) else {
+        return Err(invalid());
+    };
+    if !longitude.is_finite() || !(-180.0..=180.0).contains(&longitude)
+        || !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude)
+        || !zoom.is_finite() || !(MIN_LOCATION_VIEW_ZOOM..=MAX_LOCATION_VIEW_ZOOM).contains(&zoom)
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn validate_location(location: &Value) -> Result<(), GraphValidationError> {
@@ -279,12 +322,14 @@ pub async fn update(State(graph): State<Arc<dyn GraphRepository>>, CurrentUser(u
             let message = match error {
                 GraphValidationError::InvalidGraph => "The organization graph contains invalid or unsupported data.",
                 GraphValidationError::InvalidLocation => "An open-position location must be a valid closed GeoJSON Polygon with at most 256 vertices and coordinates in longitude and latitude ranges.",
+                GraphValidationError::InvalidLocationView => "An open-position location view must have a valid center and zoom and be saved with its location.",
                 GraphValidationError::LocationNotAllowed => "Location data is only allowed on open positions.",
-                GraphValidationError::StatusInformationTooLarge => "Each status information value, including its location, must be 10,000 bytes or less.",
+                GraphValidationError::StatusInformationTooLarge => "Each status information value, including its location and map view, must be 10,000 bytes or less.",
             };
             let field_message = match error {
                 GraphValidationError::InvalidGraph => "Check the positions and connections.",
                 GraphValidationError::InvalidLocation => "Check the open-position location.",
+                GraphValidationError::InvalidLocationView => "Check the open-position map view.",
                 GraphValidationError::LocationNotAllowed => "Remove location data from non-open positions.",
                 GraphValidationError::StatusInformationTooLarge => "Reduce the position status information.",
             };
@@ -374,6 +419,43 @@ mod tests {
         let input = location_status("open", location.clone());
         let (positions, _) = request(vec![input], Vec::new()).validate().expect("valid location should be accepted");
         assert_eq!(positions[0].statuses[0].information["location"], location);
+    }
+
+    #[test]
+    fn accepts_a_valid_saved_open_location_view() {
+        let mut input = location_status("open", valid_polygon());
+        input.statuses[0].information["locationView"] = json!({
+            "center": [18.06, 59.33],
+            "zoom": 5.25
+        });
+
+        let (positions, _) = request(vec![input], Vec::new()).validate().expect("valid view should be accepted");
+
+        assert_eq!(positions[0].statuses[0].information["locationView"], json!({
+            "center": [18.06, 59.33],
+            "zoom": 5.25
+        }));
+    }
+
+    #[test]
+    fn rejects_invalid_or_unattached_location_views() {
+        let invalid_views = [
+            json!({"center": [181.0, 0.0], "zoom": 5.0}),
+            json!({"center": [0.0, 91.0], "zoom": 5.0}),
+            json!({"center": [0.0, 0.0], "zoom": 99.0}),
+            json!({"center": [0.0], "zoom": 5.0}),
+            json!({"center": [0.0, 0.0], "zoom": "5"}),
+        ];
+
+        for view in invalid_views {
+            let mut input = location_status("open", valid_polygon());
+            input.statuses[0].information["locationView"] = view;
+            assert_eq!(request(vec![input], Vec::new()).validate().unwrap_err(), GraphValidationError::InvalidLocationView);
+        }
+
+        let mut input = position("manager", "open");
+        input.statuses[0].information["locationView"] = json!({"center": [0.0, 0.0], "zoom": 5.0});
+        assert_eq!(request(vec![input], Vec::new()).validate().unwrap_err(), GraphValidationError::InvalidLocationView);
     }
 
     #[test]

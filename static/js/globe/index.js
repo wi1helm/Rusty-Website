@@ -11,6 +11,7 @@ import {RegionTree} from './region_tree.js';
 import {createGlobe, focusPlace} from './globe.js';
 import {addCustomRegions} from './custom_regions.js';
 import {createAreaState} from './drawing_geometry.js';
+import {captureGlobeView} from './view_state.js';
 
 let worldPromise = null;
 let stylesPromise = null;
@@ -90,12 +91,13 @@ async function loadWorld() {
 
 /**
  * @param {HTMLElement|string} container
- * @param {{place?: string | [number, number], area?: {type: 'Polygon', coordinates: number[][][]}, onAreaChange?: (area: {type: 'Polygon', coordinates: number[][][]} | null) => void, navigation?: boolean, drawing?: boolean, toolbar?: boolean | {position?: string, className?: string, label?: string, labels?: Object<string, string>}, initialMode?: 'navigate' | 'draw', waterColor?: string, wheelZoomCooldownMs?: number}} opts
+ * @param {{place?: string | [number, number], area?: {type: 'Polygon', coordinates: number[][][]}, view?: {center: [number, number], zoom: number}, onAreaChange?: (area: {type: 'Polygon', coordinates: number[][][]} | null) => void, navigation?: boolean, drawing?: boolean, toolbar?: boolean | {position?: string, className?: string, label?: string, labels?: Object<string, string>}, initialMode?: 'navigate' | 'draw', waterColor?: string, wheelZoomCooldownMs?: number}} opts
  *        place = region-id eller [lon, lat]; area = sparad GeoJSON-geometri
  */
 export async function mountGlobe(container, {
     place = null,
     area = null,
+    view = null,
     onAreaChange = null,
     navigation = true,
     drawing = false,
@@ -110,6 +112,7 @@ export async function mountGlobe(container, {
         container,
         tree,
         place,
+        view,
         area: areaState.get(),
         navigation,
         drawing,
@@ -135,6 +138,7 @@ export async function mountGlobe(container, {
         clear: () => interactions.clear(),
         cancelDrawing: () => interactions.cancelDrawing(),
         getArea: () => areaState.get(),
+        getView: () => captureGlobeView(map),
         destroy: () => map.remove(),
     };
 }

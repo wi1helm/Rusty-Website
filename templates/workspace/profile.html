@@ -6,6 +6,7 @@
 
 {% block site_styles %}
 <link rel="stylesheet" href="/assets/css/pages/profile.css">
+<link rel="stylesheet" href="/assets/css/components/contextual_help.css">
 <link rel="stylesheet" href="/assets/css/pages/profile_editor.css">
 <link rel="stylesheet" href="/assets/css/pages/profile_upload.css">
 <link rel="stylesheet" href="/assets/css/components/graph.css">
@@ -539,9 +540,21 @@
                     role="region"
                     aria-label="Draw the position location on the globe"
             >
-              <div id="position-location-map" class="position-location-canvas"></div>
-              <p class="position-location-guidance">Choose Draw to trace an area, or Navigate to move the globe. Hold Ctrl/Cmd while scrolling to zoom.</p>
-              <p id="position-location-status" class="position-location-status" role="alert" hidden></p>
+              <div class="position-location-map-surface">
+                <div id="position-location-map" class="position-location-canvas"></div>
+                <p id="position-location-status" class="position-location-status" role="alert" hidden></p>
+              </div>
+              <div class="contextual-help">
+                <button
+                        id="position-location-help-trigger"
+                        type="button"
+                        class="contextual-help-trigger"
+                        aria-label="Show position location drawing help"
+                        aria-controls="position-location-guidance"
+                        aria-expanded="false"
+                >?</button>
+                <p id="position-location-guidance" class="contextual-help-message" role="status" hidden>Choose Draw, then keep the pointer pressed for one continuous stroke; the area closes when you move back toward its start. Releasing early discards the trace. Once selected, scrolling moves the editor dialog or page instead of zooming the globe.</p>
+              </div>
             </div>
           </div>
         </div>

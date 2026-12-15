@@ -3,6 +3,7 @@
 {% block title %}{{ app_name }}{% endblock %}
 
 {% block styles %}
+<link rel="stylesheet" href="/assets/css/components/contextual_help.css">
 <link rel="stylesheet" href="/assets/css/pages/home.css">
 <link rel="stylesheet" href="/assets/js/vendor/maplibre-gl/maplibre-gl.css">
 {% endblock %}
@@ -37,11 +38,23 @@
             <p>Choose Draw to outline an area, or Navigate to move around the globe.</p>
         </div>
 
-        <div class="globe-frame">
-            <div class="globe-map" id="home-globe" data-globe role="region" aria-label="Interactive world globe"></div>
-            <p class="globe-status" id="globe-status" role="status" aria-live="polite">Loading the globe…</p>
+        <div class="globe-frame-shell">
+            <div class="globe-frame">
+                <div class="globe-map" id="home-globe" data-globe role="region" aria-label="Interactive world globe"></div>
+                <p class="globe-status" id="globe-status" role="status" aria-live="polite">Loading the globe…</p>
+            </div>
+            <div class="contextual-help">
+                <button
+                        id="home-location-help-trigger"
+                        type="button"
+                        class="contextual-help-trigger"
+                        aria-label="Show location chooser help"
+                        aria-controls="home-location-guidance"
+                        aria-expanded="false"
+                >?</button>
+                <p id="home-location-guidance" class="contextual-help-message" role="status" hidden>Choose Draw to outline an area, or Navigate to move around the globe. Before selecting an area, pause briefly after scrolling to zoom; once selected, scrolling moves the page instead.</p>
+            </div>
         </div>
-        <p class="globe-note">Use the toolbar to switch modes. After scrolling the page, pause briefly before scrolling over the globe to zoom.</p>
 
         <div class="stage-actions stage-actions-end">
             <button class="flow-button flow-button-primary" id="continue-button" type="button" disabled>

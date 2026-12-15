@@ -405,6 +405,10 @@
     margin: 0 auto;
 }
 
+.globe-frame-shell {
+    position: relative;
+}
+
 .globe-frame {
     position: relative;
     overflow: hidden;
@@ -447,14 +451,6 @@
 .globe-status[data-state="error"] {
     border-color: #fca5a5;
     background: rgb(127 29 29 / 92%);
-}
-
-.globe-note {
-    margin: 1.1rem 0 0;
-    color: var(--muted);
-    font-size: 0.92rem;
-    line-height: 1.5;
-    text-align: center;
 }
 
 @keyframes globe-appear {

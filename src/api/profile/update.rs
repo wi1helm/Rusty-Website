@@ -156,8 +156,9 @@ fn graph_validation_error(error: graph::GraphValidationError) -> axum::response:
     let (message, field_message) = match error {
         graph::GraphValidationError::InvalidGraph => ("The organization graph contains invalid or unsupported data.", "Check the positions and connections."),
         graph::GraphValidationError::InvalidLocation => ("An open-position location must be a valid closed GeoJSON Polygon with at most 256 vertices and coordinates in longitude and latitude ranges.", "Check the open-position location."),
+        graph::GraphValidationError::InvalidLocationView => ("An open-position location view must have a valid center and zoom and be saved with its location.", "Check the open-position map view."),
         graph::GraphValidationError::LocationNotAllowed => ("Location data is only allowed on open positions.", "Remove location data from non-open positions."),
-        graph::GraphValidationError::StatusInformationTooLarge => ("Each status information value, including its location, must be 10,000 bytes or less.", "Reduce the position status information."),
+        graph::GraphValidationError::StatusInformationTooLarge => ("Each status information value, including its location and map view, must be 10,000 bytes or less.", "Reduce the position status information."),
     };
     validation_error(message, &[("positions", field_message)])
 }

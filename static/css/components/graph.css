@@ -24,9 +24,14 @@
 
 .organization-graph-toolbar {
     position: absolute;
-    top: 16px;
-    right: 16px;
+    top: 0.75rem;
+    right: 0.75rem;
+    left: 0.75rem;
     z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
 }
 
 .organization-graph-tool-button {
@@ -106,7 +111,7 @@
     min-width: 100%;
     min-height: 100%;
     box-sizing: border-box;
-    padding: 5rem 1rem 1.5rem;
+    padding: 0;
 }
 
 .organization-graph-placeholder {
@@ -385,9 +390,12 @@
         height: 650px;
     }
 
-    .organization-graph-canvas {
-        padding: 0;
+    .organization-graph-toolbar {
+        top: 16px;
+        right: 16px;
+        left: auto;
     }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

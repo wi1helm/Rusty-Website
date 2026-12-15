@@ -46,6 +46,36 @@ test("legacy open status information loads without inventing a location", () => 
     });
 });
 
+test("position globe view is loaded and saved beside its open location only", () => {
+    const view = {center: [18.06, 59.33], zoom: 5.25};
+    const replacementView = {center: [10.75, 58.97], zoom: 6.5};
+    const drafts = createStatusDrafts([
+        {status: "open", information: {information: "Current opening", location, locationView: view}},
+        {status: "closed", information: {information: "Closed note"}}
+    ]);
+
+    assert.deepEqual(drafts.open.locationView, view);
+    saveInformationDraft(drafts, "open", "Updated opening", location, replacementView);
+    saveInformationDraft(drafts, "closed", "Updated closed note", location, replacementView);
+
+    assert.deepEqual(statusInformationForSave("open", drafts.open), {
+        information: "Updated opening",
+        location,
+        locationView: replacementView
+    });
+    assert.deepEqual(statusInformationForSave("closed", drafts.closed), {
+        information: "Updated closed note"
+    });
+});
+
+test("invalid saved position views are rejected instead of being silently persisted", () => {
+    const drafts = createStatusDrafts([
+        {status: "open", information: {information: "Current opening", location, locationView: {center: [181, 91], zoom: 99}}}
+    ]);
+
+    assert.throws(() => statusInformationForSave("open", drafts.open), /view is invalid/);
+});
+
 test("invalid saved location data is not silently discarded", () => {
     for (const invalidLocation of [{type: "Point"}, null]) {
         const drafts = createStatusDrafts([

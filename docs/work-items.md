@@ -1,0 +1,44 @@
+# Work items
+> Status: needs review
+
+## In plain words
+
+This is the one place to find known bugs, security concerns, testing gaps, decisions, and other follow-ups. Some entries are confirmed configuration or coverage gaps; others are risks that still need measurement or a product decision, not proven exploitable bugs.
+
+## How it works
+
+The items below are summarized from the [security and architecture review](security/audit-report.md), last reviewed on 2026-12-11. Their status reflects that report, not a fresh verification for this documentation pass. Read the linked report before acting, and update this list when an item changes or is closed.
+
+| ID | Priority / type | Open work | Status in source review |
+| --- | --- | --- | --- |
+| `AUDIT-014` | P2 · Security | Add app-specific Redis ACLs, protect backups, review TLS/isolation, and minimize stored/displayed invitation secrets. | Confirmed for Compose Redis, which holds active session identifiers and invitation codes/emails. |
+| `AUDIT-002` | P2 · Abuse prevention | Decide whether to require email verification, restrict registration, or add other anti-automation controls. | Residual risk; registration does not verify email ownership or organization legitimacy, and rate limits are partial controls. |
+| `AUDIT-018` | P2 · Deployment security | Validate proxy ingress and forwarded-header handling; consider a configured canonical origin and test direct/proxied requests. | Deployment assumption; no bypass demonstrated. |
+| `AUDIT-022` | P3 · Test gap | Add database-backed member/invitation tests, including permissions, cross-organization IDs, concurrent owner changes, and invitation lifecycle. | Confirmed integration-coverage gap. |
+| `AUDIT-021` | P3 · Authentication | Measure login timing for known and unknown accounts; consider dummy password verification while preserving generic errors and rate limits. | Plausible side channel; not measured over HTTP. |
+| `AUDIT-007` | P3 · Privacy decision | Decide whether account privacy requires more uniform registration behavior, verification, or another mitigation. | Registration responses still differ; impact is a product/privacy tradeoff. |
+| `AUDIT-003`, `AUDIT-008` | P3 · Product / account recovery | Decide whether password recovery and revocation of all sessions are in scope; define secure token and session-revocation behavior if added. | Sessions expire after 24 hours; current-session logout exists, but recovery and revoke-all are not implemented. |
+| `AUDIT-011` | P3 · Reliability | Serialize concurrent image replacement or reconcile orphaned objects, with a concurrent-upload test. | Plausible race; concurrency not tested. |
+| `AUDIT-016` | P3 · Operations | Pin production infrastructure images to immutable releases or digests and update them through review. | Mutable image tags are present in configuration. |
+| `AUDIT-017` | P3 · Least privilege | Provision buckets/default objects separately and narrow runtime object-storage permissions; distinguish missing buckets from other failures. | Startup provisioning is coupled to app credentials. |
+| `AUDIT-023` | P3 · Product / authentication | Review password-length and compromised-password policy, then add policy-boundary tests. | Policy decision remains open; Argon2 hashing is implemented. |
+| `AUDIT-025` | P3 · Observability | Add privacy-preserving aggregate authentication-failure metrics without logging session IDs. | Confirmed observability gap. |
+
+### Additional known limitations
+
+| Area | Current limitation | Follow-up |
+| --- | --- | --- |
+| Legacy credentials | The current verifier accepts Argon2 password hashes; plaintext or malformed historical values fail as invalid credentials. | If accounts from the earlier plaintext-password implementation still exist, decide on a safe migration or password-reset path before carrying them forward. See [`src/auth/password.rs`](../src/auth/password.rs). |
+| Database migrations | There are eight SQLx up-migrations and no paired down-migrations. | Decide and document the development/production rollback, forward-fix, and backup/restore policy. See [`migrations/README.md`](../migrations/README.md). |
+| Phone layout and globe input | The responsive changes have not had a browser/device visual check. | Verify profile navigation, graph toolbar/nodes, and page scrolling at narrow phone widths; test the half-speed wheel behavior on a mouse and trackpad. See [globe interactions and phone layout](frontend/globe-interactions.md). |
+
+## Open questions
+
+- TODO: Confirm which of these items are still open before assigning owners or target dates.
+- TODO: Add product ideas here only when they become actionable; keep exploratory concepts in [the Jobbkartan vision](product/jobbkartan.md).
+
+## Related
+
+- [Security and architecture review](security/audit-report.md)
+- [API audit](backend/api-audit.md)
+- [Documentation index](index.md)

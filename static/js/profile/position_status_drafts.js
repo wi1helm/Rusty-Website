@@ -1,4 +1,5 @@
 import { polygonToFeature, traceToPolygon } from "../globe/drawing_geometry.js";
+import { copyGlobeView } from "../globe/view_state.js";
 
 export const POSITION_STATUSES = [
     "open",
@@ -139,13 +140,17 @@ export function createStatusDrafts(statusRecords = []) {
             && Object.prototype.hasOwnProperty.call(record.information, "location")) {
             draft.location = copyPolygon(record.information.location);
         }
+        if (status === "open" && record.information && typeof record.information === "object"
+            && Object.prototype.hasOwnProperty.call(record.information, "locationView")) {
+            draft.locationView = copyGlobeView(record.information.locationView) ?? record.information.locationView;
+        }
         drafts[status] = draft;
     }
 
     return drafts;
 }
 
-export function saveInformationDraft(drafts, status, information, location = null) {
+export function saveInformationDraft(drafts, status, information, location = null, locationView = undefined) {
     if (!POSITION_STATUSES.includes(status)) return;
 
     const draft = {information};
@@ -155,6 +160,11 @@ export function saveInformationDraft(drafts, status, information, location = nul
         if (location !== null || previousHasLocation) {
             draft.location = copyPolygon(selectedLocation);
         }
+        const previousHasView = Object.prototype.hasOwnProperty.call(drafts.open ?? {}, "locationView");
+        const selectedView = locationView ?? (previousHasView ? drafts.open.locationView : undefined);
+        if (selectedView !== undefined && selectedLocation) {
+            draft.locationView = copyGlobeView(selectedView) ?? selectedView;
+        }
     }
     drafts[status] = draft;
 }
@@ -162,7 +172,7 @@ export function saveInformationDraft(drafts, status, information, location = nul
 export function statusInformationForSave(status, draft) {
     const information = {information: typeof draft?.information === "string" ? draft.information : ""};
     if (serializedSize(information) > MAX_STATUS_INFORMATION_SIZE) {
-        throw new RangeError("Status information, including its location, must be 10,000 bytes or less. Shorten the information.");
+        throw new RangeError("Status information, including its location and map view, must be 10,000 bytes or less. Shorten the information.");
     }
     if (status === "open" && Object.prototype.hasOwnProperty.call(draft ?? {}, "location")) {
         if (draft.location?.type !== "Polygon") {
@@ -170,8 +180,15 @@ export function statusInformationForSave(status, draft) {
         }
         information.location = compactLocation(information, draft.location);
     }
+    if (status === "open" && Object.prototype.hasOwnProperty.call(draft ?? {}, "locationView")) {
+        const view = copyGlobeView(draft.locationView);
+        if (!information.location || !view) {
+            throw new RangeError("The position location view is invalid.");
+        }
+        information.locationView = view;
+    }
     if (serializedSize(information) > MAX_STATUS_INFORMATION_SIZE) {
-        throw new RangeError("Status information, including its location, must be 10,000 bytes or less. Shorten the information or draw a simpler area.");
+        throw new RangeError("Status information, including its location and map view, must be 10,000 bytes or less. Shorten the information or draw a simpler area.");
     }
     return information;
 }

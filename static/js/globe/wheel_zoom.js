@@ -8,15 +8,19 @@ export class WheelZoomCooldown {
     constructor({cooldownMs = DEFAULT_COOLDOWN_MS, clock = currentTime} = {}) {
         this.cooldownMs = Math.max(0, cooldownMs);
         this.clock = clock;
-        this.lastPageScrollAt = null;
+        this.lastNonZoomIntentAt = null;
     }
 
     recordPageScroll(time = this.clock()) {
-        this.lastPageScrollAt = time;
+        this.lastNonZoomIntentAt = time;
+    }
+
+    recordDrawingComplete(time = this.clock()) {
+        this.lastNonZoomIntentAt = time;
     }
 
     canZoom(time = this.clock()) {
-        return this.lastPageScrollAt === null
-            || time - this.lastPageScrollAt >= this.cooldownMs;
+        return this.lastNonZoomIntentAt === null
+            || time - this.lastNonZoomIntentAt >= this.cooldownMs;
     }
 }
