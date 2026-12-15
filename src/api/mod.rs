@@ -34,7 +34,7 @@ async fn require_json_content_type(request: Request, next: Next) -> Response {
     if is_mutating && !is_image_upload {
         let is_json = request.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).and_then(|value| value.split(';').next()).is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"));
         if !is_json {
-            return error::api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, error::ApiErrorCode::Validation, "Mutating API requests must use application/json.");
+            return error::api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, error::ApiErrorCode::Validation, "Mutating API requests must use application/json.", "api.error.jsonRequired");
         }
     }
 

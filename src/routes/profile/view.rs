@@ -1,4 +1,5 @@
 use crate::config::{APP_NAME, APP_YEAR};
+use crate::localization::Locale;
 use crate::routes::errors::not_found;
 use crate::routes::profile::ProfileView;
 use crate::services::profile::ProfileService;
@@ -14,14 +15,15 @@ use std::sync::Arc;
 pub struct ProfileViewTemplate {
     pub app_name: &'static str,
     pub year: u16,
+    pub locale: Locale,
     pub profile_view: ProfileView,
     pub graph_json: String,
 }
 
-pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Path(slug): Path<String>) -> Response {
+pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Path(slug): Path<String>, locale: Locale) -> Response {
     let profile = match profile_service.load_by_slug(&slug).await {
         Ok(Some(profile)) => profile,
-        Ok(None) => return not_found::get_page(),
+        Ok(None) => return not_found::get_page(locale),
         Err(error) => {
             tracing::error!(?error, slug, "failed to load public profile");
             return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -39,5 +41,5 @@ pub async fn get_page(State(profile_service): State<Arc<ProfileService>>, Path(s
         }
     };
 
-    ProfileViewTemplate { app_name: APP_NAME, year: APP_YEAR, profile_view: profile, graph_json }.into_response()
+    ProfileViewTemplate { app_name: APP_NAME, year: APP_YEAR, locale, profile_view: profile, graph_json }.into_response()
 }

@@ -85,22 +85,22 @@ impl PartialEq<ValidatedUpdateRequest> for Profile {
 
 pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<UpdateRequest>) -> impl IntoResponse {
     if !user.role.can_edit_profiles() {
-        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.", "api.profile.roleCannotEdit");
     }
 
     let validated = match input.validate() {
         Ok(validated) => validated,
         Err(UpdateRequestValidationError::InvalidDisplayName) => {
-            return validation_error("Please enter a valid display name.", &[("display_name", "Please enter a valid display name.")]);
+            return validation_error("Please enter a valid display name.", "validation.profile.displayName", &[("display_name", "Please enter a valid display name.", "validation.profile.displayName")]);
         }
         Err(UpdateRequestValidationError::InvalidAbout) => {
-            return validation_error("The about section is too long.", &[("about", "The about section is too long.")]);
+            return validation_error("The about section is too long.", "validation.profile.aboutLong", &[("about", "The about section is too long.", "validation.profile.aboutLong")]);
         }
         Err(UpdateRequestValidationError::InvalidLink) => {
-            return validation_error("Please check the profile links and try again.", &[("links", "Check each link label and URL.")]);
+            return validation_error("Please check the profile links and try again.", "validation.profile.links", &[("links", "Check each link label and URL.", "validation.profile.checkLink")]);
         }
         Err(UpdateRequestValidationError::TooManyLinks) => {
-            return validation_error("A profile can have no more than 10 links.", &[("links", "A profile can have no more than 10 links.")]);
+            return validation_error("A profile can have no more than 10 links.", "validation.profile.linkLimit", &[("links", "A profile can have no more than 10 links.", "validation.profile.linkLimit")]);
         }
     };
 
@@ -110,7 +110,7 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
             Ok(graph) => Some(graph),
             Err(error) => return graph_validation_error(error),
         },
-        _ => return validation_error("Both positions and connections are required when saving the graph.", &[("positions", "Submit positions and connections together.")]),
+        _ => return validation_error("Both positions and connections are required when saving the graph.", "validation.graph.bothRequired", &[("positions", "Submit positions and connections together.", "validation.graph.bothRequired")]),
     };
 
     if let Some((positions, connections)) = graph {
@@ -118,10 +118,10 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
         let new_profile = UpdateProfile { display_name: validated.display_name, about: validated.about };
         return match profiles.update_profile_and_graph_atomically(user.organization.id, user.member_id, new_profile, new_links, positions, connections).await {
             Ok(true) => api_success(StatusCode::OK, serde_json::json!({})),
-            Ok(false) => api_error(StatusCode::NOT_FOUND, ApiErrorCode::NotFound, "The organization profile could not be found."),
+            Ok(false) => api_error(StatusCode::NOT_FOUND, ApiErrorCode::NotFound, "The organization profile could not be found.", "api.profile.notFound"),
             Err(error) => {
                 tracing::error!(?error, organization_id = user.organization.id, "failed to atomically update profile and graph");
-                api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.")
+                api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic")
             }
         };
     }
@@ -141,11 +141,11 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
     match profiles.update_profile_with_links(user.organization.id, user.member_id, new_profile, new_links).await {
         Ok(true) => {}
         Ok(false) => {
-            return api_error(StatusCode::NOT_FOUND, ApiErrorCode::NotFound, "The organization profile could not be found.");
+            return api_error(StatusCode::NOT_FOUND, ApiErrorCode::NotFound, "The organization profile could not be found.", "api.profile.notFound");
         }
         Err(error) => {
             tracing::error!(?error, profile_id = old_profile.id, "failed to update profile and links");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
     }
 
@@ -153,14 +153,29 @@ pub async fn update(State(profiles): State<Arc<dyn ProfileRepository>>, CurrentU
 }
 
 fn graph_validation_error(error: graph::GraphValidationError) -> axum::response::Response {
-    let (message, field_message) = match error {
-        graph::GraphValidationError::InvalidGraph => ("The organization graph contains invalid or unsupported data.", "Check the positions and connections."),
-        graph::GraphValidationError::InvalidLocation => ("An open-position location must be a valid closed GeoJSON Polygon with at most 256 vertices and coordinates in longitude and latitude ranges.", "Check the open-position location."),
-        graph::GraphValidationError::InvalidLocationView => ("An open-position location view must have a valid center and zoom and be saved with its location.", "Check the open-position map view."),
-        graph::GraphValidationError::LocationNotAllowed => ("Location data is only allowed on open positions.", "Remove location data from non-open positions."),
-        graph::GraphValidationError::StatusInformationTooLarge => ("Each status information value, including its location and map view, must be 10,000 bytes or less.", "Reduce the position status information."),
+    let (message, message_key, field_message, field_key) = match error {
+        graph::GraphValidationError::InvalidGraph => ("The organization graph contains invalid or unsupported data.", "validation.graph.invalid", "Check the positions and connections.", "validation.graph.checkPositions"),
+        graph::GraphValidationError::InvalidLocation => (
+            "An open-position location must be a valid closed GeoJSON Polygon with at most 256 vertices and coordinates in longitude and latitude ranges.",
+            "validation.graph.invalidLocation",
+            "Check the open-position location.",
+            "validation.graph.checkLocation",
+        ),
+        graph::GraphValidationError::InvalidLocationView => (
+            "An open-position location view must have a valid center and zoom and be saved with its location.",
+            "validation.graph.invalidLocationView",
+            "Check the open-position map view.",
+            "validation.graph.checkLocationView",
+        ),
+        graph::GraphValidationError::LocationNotAllowed => ("Location data is only allowed on open positions.", "validation.graph.locationNotAllowed", "Remove location data from non-open positions.", "validation.graph.removeLocation"),
+        graph::GraphValidationError::StatusInformationTooLarge => (
+            "Each status information value, including its location and map view, must be 10,000 bytes or less.",
+            "validation.graph.statusTooLarge",
+            "Reduce the position status information.",
+            "validation.graph.reduceStatus",
+        ),
     };
-    validation_error(message, &[("positions", field_message)])
+    validation_error(message, message_key, &[("positions", field_message, field_key)])
 }
 
 #[cfg(test)]

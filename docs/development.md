@@ -16,7 +16,7 @@ cp .env.example .env.dev
 ./scripts/dev.sh up
 ```
 
-The script checks that the HTTP port is free, starts PostgreSQL, Redis, and object storage, then uses `cargo watch` to run `npm run test:js`, `cargo test`, and `cargo run` in sequence. It watches `static/js/` and `package.json`. Press `Ctrl+C` to stop the app while leaving the development services running. Helpers are available for checking status, viewing logs, and restarting services:
+The script checks that the HTTP port is free, starts PostgreSQL, Redis, and object storage, then uses `cargo watch` to run `npm run test:js`, `cargo test`, and `cargo run` in sequence. It watches `src/`, `frontend/templates/`, `frontend/static/`, `frontend/locales/`, `Cargo.toml`, `Cargo.lock`, and `package.json`, so server-rendered pages and frontend assets reload after edits. Press `Ctrl+C` to stop the app while leaving the development services running. Helpers are available for checking status, viewing logs, and restarting services:
 
 ```sh
 ./scripts/dev.sh status

@@ -30,7 +30,9 @@ The items below are summarized from the [security and architecture review](secur
 | --- | --- | --- |
 | Legacy credentials | The current verifier accepts Argon2 password hashes; plaintext or malformed historical values fail as invalid credentials. | If accounts from the earlier plaintext-password implementation still exist, decide on a safe migration or password-reset path before carrying them forward. See [`src/auth/password.rs`](../src/auth/password.rs). |
 | Database migrations | There are eight SQLx up-migrations and no paired down-migrations. | Decide and document the development/production rollback, forward-fix, and backup/restore policy. See [`migrations/README.md`](../migrations/README.md). |
-| Phone layout and globe input | The responsive changes have not had a browser/device visual check. | Verify profile navigation, graph toolbar/nodes, and page scrolling at narrow phone widths; test the half-speed wheel behavior on a mouse and trackpad. See [globe interactions and phone layout](frontend/globe-interactions.md). |
+| Location input when the globe fails | Both workflows still depend on Canvas 2D and local geographic data; failure blocks location input and there is no non-map alternative. | Specify and implement a non-map fallback for actual rendering/data failures; the interaction remains undecided. See [location input](features/location-input.md#when-the-globe-cannot-start). |
+| Phone layout and globe input | The new Canvas renderer uses the checked-in 10m data, but staging and mobile behavior have not been verified. | Test Canvas startup, drag/pinch navigation, landscape selection, drawing, and save/restore in staging and on a phone; test page/dialog scrolling on desktop inputs. See [globe interactions](frontend/globe-interactions.md). |
+| Globe frame performance | Canvas 2D still performs spherical projection, clipping, and path construction on the main thread. Display LOD reduces point work, but the latest Node mock-context run records about 11 ms median and 17 ms p95 path preparation on the development machine, before browser painting; results vary between runs. | Profile in desktop and mobile browsers at the affected viewport/device-pixel ratio; identify whether path generation, Canvas painting, data parsing, or memory is the limiting factor before selecting the next optimization. See [globe performance](features/globe-performance.md). |
 
 ### Engineering follow-ups
 
@@ -41,7 +43,7 @@ Organization slug generation now has a single replaceable fallback for a generat
 
 ## Open questions
 
-- TODO: Confirm which of these items are still open before assigning owners or target dates.
+- TODO: unclear, ask the owner — confirm which follow-ups should be prioritized and assigned; the linked report's findings are not current commitments or target dates.
 - TODO: Add product ideas here only when they become actionable; keep exploratory concepts in [the Jobbkartan vision](product/jobbkartan.md).
 
 ## Related

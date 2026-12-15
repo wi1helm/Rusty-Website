@@ -5,3 +5,14 @@ target
 README.md
 compose.yaml
 compose.*.yaml
+.env
+.env.*
+.run
+.junie
+AGENTS.md
+Caddyfile
+docs
+scripts
+node_modules
+package.json
+package-lock.json

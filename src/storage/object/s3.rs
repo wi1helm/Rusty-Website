@@ -108,9 +108,9 @@ impl S3ObjectStorage {
 
     /// Makes sure the application's default images exist.
     async fn ensure_default_objects(&self) -> Result<(), ObjectStorageError> {
-        self.ensure_default_object(DEFAULT_LOGO_KEY, include_bytes!("../../../static/defaults/default_logo.webp"), "image/webp").await?;
+        self.ensure_default_object(DEFAULT_LOGO_KEY, include_bytes!("../../../frontend/static/defaults/default_logo.webp"), "image/webp").await?;
 
-        self.ensure_default_object(DEFAULT_BANNER_KEY, include_bytes!("../../../static/defaults/default_banner.webp"), "image/webp").await?;
+        self.ensure_default_object(DEFAULT_BANNER_KEY, include_bytes!("../../../frontend/static/defaults/default_banner.webp"), "image/webp").await?;
 
         Ok(())
     }
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn embedded_default_images_decode_as_webp() {
-        for (name, data) in [("logo", include_bytes!("../../../static/defaults/default_logo.webp").as_slice()), ("banner", include_bytes!("../../../static/defaults/default_banner.webp").as_slice())] {
+        for (name, data) in [("logo", include_bytes!("../../../frontend/static/defaults/default_logo.webp").as_slice()), ("banner", include_bytes!("../../../frontend/static/defaults/default_banner.webp").as_slice())] {
             let image = image::load_from_memory_with_format(data, image::ImageFormat::WebP).unwrap_or_else(|error| panic!("embedded default {name} is not valid WebP: {error}"));
 
             assert!(image.width() > 0, "embedded default {name} must have a non-zero width");

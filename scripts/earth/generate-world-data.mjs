@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Genererar två filer från Natural Earth 50m land (public domain):
-//   static/js/globe/world_points.js   = alla punkter   points[id] = [lon, lat]
-//   static/js/globe/world_regions.js  = regionträdet   (just nu bara roten "jorden")
+// Genererar två filer från Natural Earth 10m land (public domain):
+//   frontend/static/js/globe/world_points.js   = alla punkter   points[id] = [lon, lat]
+//   frontend/static/js/globe/world_regions.js  = regionträdet   (just nu bara roten "jorden")
 //
 // En ring är en lista av punkt-id:n; sista kopplas automatiskt till första.
 // Varje landmassa/ö är en egen ring med egna punkter.
@@ -10,10 +10,11 @@
 
 import {mkdir, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {buildRenderLod, RENDER_LOD_TOLERANCE_DEGREES} from './world-render-lod.mjs';
 
 const SOURCE =
     'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_land.geojson';
-const OUT_DIR = fileURLToPath(new URL('../../static/js/globe/', import.meta.url));
+const OUT_DIR = fileURLToPath(new URL('../../frontend/static/js/globe/', import.meta.url));
 const DECIMALS = 3; // ~100 m
 
 const round = (n) => Number(n.toFixed(DECIMALS));
@@ -51,15 +52,31 @@ const pointsJs =
     header('Alla punkter: points[id] = [lon, lat].') +
     `export const points = [\n${points.map((p) => JSON.stringify(p)).join(',\n')}\n];\n`;
 
+const regionData = {
+    jorden: {
+        name: 'Jorden',
+        parent: null,
+        rings,
+    },
+};
+
 const regionsJs =
     header('Regionträd. Ringar refererar till punkt-id:n i world_points.js.') +
     `export const regions = {\n  jorden: {\n    name: 'Jorden',\n    parent: null,\n    rings: [\n` +
     rings.map((r) => `      ${JSON.stringify(r)}`).join(',\n') +
     `\n    ],\n  },\n};\n`;
 
+const renderLod = buildRenderLod(points, regionData, RENDER_LOD_TOLERANCE_DEGREES);
+const renderLodJs =
+    header(`Render-only level of detail derived from the full ${points.length}-point world outline.`) +
+    `export const points = ${JSON.stringify(renderLod.points)};\n` +
+    `export const regions = ${JSON.stringify(renderLod.regions)};\n`;
+
 await mkdir(OUT_DIR, {recursive: true});
 await writeFile(OUT_DIR + 'world_points.js', pointsJs);
 await writeFile(OUT_DIR + 'world_regions.js', regionsJs);
+await writeFile(OUT_DIR + 'world_render_lod.js', renderLodJs);
 
 console.log(`Punkter: ${points.length}, ringar: ${rings.length}`);
 console.log(`world_points.js ${(pointsJs.length / 1024).toFixed(0)} kB, world_regions.js ${(regionsJs.length / 1024).toFixed(0)} kB`);
+console.log(`Render-Lod punkter: ${renderLod.points.length}, world_render_lod.js ${(renderLodJs.length / 1024).toFixed(0)} kB`);

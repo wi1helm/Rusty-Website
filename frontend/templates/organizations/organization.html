@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}{{ locale.text("organization.welcome.title") }}{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/pages/organization.css">
+{% endblock %}
+
+{% block content %}
+<main class="welcome">
+    <h1>{{ locale.text("organization.welcome.heading") }}</h1>
+
+    <p>
+        {{ locale.text("organization.welcome.description") }}
+    </p>
+
+    <div class="actions">
+        <a href="/registration" class="button primary">{{ locale.text("organization.welcome.register") }}</a>
+        <a href="/login" class="button secondary">{{ locale.text("organization.welcome.login") }}</a>
+        <a href="/join" class="button secondary">{{ locale.text("organization.welcome.join") }}</a>
+    </div>
+</main>
+{% endblock %}

@@ -1,39 +1,32 @@
 # Frontend overview
-> Status: partly built
 
-## In plain words
+The browser UI is a combination of server-rendered Askama HTML, CSS, and vanilla JavaScript modules. The server supplies the initial page and owns authorization, validation, and durable changes; browser modules add interactions and send requests when a user changes data.
 
-The frontend is what runs in the browser: HTML rendered from templates, CSS, and vanilla JavaScript modules. JavaScript handles interactive forms and page behavior; the backend still owns validation and durable data changes.
+## From page markup to interaction
 
-## How it works
-
-Askama templates under `templates/` provide page markup. Browser assets are under `static/`. Page entry modules live in `static/js/pages/`; reusable behavior is grouped in `static/js/shared/`, `static/js/globe/`, and `static/js/profile/`. The page-specific modules call `static/js/api.js` for JSON requests; profile-image uploads use multipart data but share its response handling. CSS is grouped into base styles, reusable components, and page styles under `static/css/`; `static/css/components/contextual_help.css` provides the shared frame-edge help treatment.
+The browser-facing files are grouped under `frontend/`: `frontend/templates/` defines page structure, and `frontend/static/` contains CSS, JavaScript, and other served assets. Page entry modules under `frontend/static/js/pages/` initialize page-specific behavior, while `frontend/static/js/shared/`, `frontend/static/js/globe/`, and `frontend/static/js/profile/` contain behavior reused across pages. The keyed language catalog is `frontend/locales/interface.json`; Rust resolves it through `src/localization.rs`.
 
 ```mermaid
 flowchart LR
     Template["Askama template"] --> Browser["Browser page"]
-    Assets["CSS and page modules in static/"] --> Browser
+    Assets["CSS and page modules in frontend/static/"] --> Browser
     Browser --> PageJS["Page JavaScript"]
-    PageJS --> Client["static/js/api.js"]
+    PageJS --> Client["frontend/static/js/api.js"]
     Client -->|"fetch()"| API["Rust /api route"]
     API -->|"JSON response envelope"| Client
 ```
 
-The home keyword form currently displays a local sample preview; it does not call a search API. Browser navigation, static assets, and image resources are ordinary browser requests rather than application API calls.
+Feature details live in focused articles: [location input](../features/location-input.md), the [search prototype](../features/search-prototype.md), and the [organization profile graph](../features/profile-graph.md). The homepage’s search-shaped flow is a local sample preview, not a request to a search API.
 
-### Contextual help
+The shared location chooser uses a native Canvas 2D orthographic globe backed by the existing geographic data and `d3-geo`; its projection, clipping, drawing, regional selection, and zoom-level behavior are described in [map input interactions](globe-interactions.md).
 
-Keep optional interface guidance compact: use a small blue circular `?` button straddling the relevant component's frame edge, preferably on the left when the right side is busy. `static/css/components/contextual_help.css` and `static/js/shared/contextual_help.js` provide the shared styling and click/Escape dismissal behavior. Show a short message on demand instead of keeping long instructions permanently over the main interface. See the [contextual help placement decision](../decisions/0004-contextual-help-placement.md).
+The browser API helpers live in [`frontend/static/js/api.js`](../../frontend/static/js/api.js). JSON requests and multipart image uploads share response parsing; upload-specific validation and storage are described in [the profile image pipeline](../features/profile-images.md). English and Swedish are resolved on the server and supplied to browser modules; see the [localization guide](localization.md).
 
-## Open questions
+Optional interface help uses shared styling and click/Escape dismissal behavior in [`frontend/static/css/components/contextual_help.css`](../../frontend/static/css/components/contextual_help.css) and [`frontend/static/js/shared/contextual_help.js`](../../frontend/static/js/shared/contextual_help.js). The placement rationale is in the [contextual help decision](../decisions/0004-contextual-help-placement.md).
 
-- TODO: Add focused pages for the profile editor, authentication forms, and member management.
-- TODO: Record the frontend module and CSS folder conventions once their responsibilities have dedicated topic pages.
-
-## Related
+## Related architecture
 
 - [Backend overview](../backend/overview.md)
-- [Globe interactions and phone layout](globe-interactions.md)
+- [Map input interactions](globe-interactions.md)
+- [API contract](../backend/api-contract.md)
 - [Glossary](../glossary.md)
-- [API audit](../backend/api-audit.md)
-- [Security and architecture review](../security/audit-report.md)

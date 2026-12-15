@@ -834,6 +834,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn browser_error_pages_use_the_saved_language_preference() {
+        let response = test_router().oneshot(Request::builder().uri("/not/a-profile").header(header::ACCEPT, "text/html").header(header::COOKIE, "ui_language=sv").body(Body::empty()).unwrap()).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("<html lang=\"sv\">"));
+        assert!(html.contains("Sidan hittades inte"));
+        assert!(html.contains("Tillbaka till startsidan"));
+    }
+
+    #[tokio::test]
+    async fn browser_http_errors_use_the_saved_language_preference() {
+        let request = Request::builder().method("POST").uri("/language").header(header::HOST, "app.example").header(header::ORIGIN, "http://app.example").header("x-forwarded-proto", "http").header(header::ACCEPT, "text/html").header(header::COOKIE, "ui_language=sv").header(header::CONTENT_TYPE, "application/x-www-form-urlencoded").body(Body::from("locale=fr")).unwrap();
+
+        let response = test_router().oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("<html lang=\"sv\">"));
+        assert!(html.contains("Begäran kunde inte behandlas"));
+    }
+
+    #[tokio::test]
     async fn api_csrf_errors_remain_structured_json() {
         let response = test_router().oneshot(Request::builder().method("POST").uri("/api/auth/login").header(header::ACCEPT, "application/json").header(header::CONTENT_TYPE, "application/json").body(Body::empty()).unwrap()).await.unwrap();
 
@@ -843,6 +868,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["ok"], false);
         assert_eq!(body["error"]["code"], "FORBIDDEN");
+        assert_eq!(body["error"]["messageKey"], "api.error.forbidden");
     }
 
     #[tokio::test]
@@ -853,7 +879,7 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let html = std::str::from_utf8(&body).unwrap();
         assert!(html.contains("Register your organization"));
-        assert!(!html.contains("An organization with that URL already exists."));
+        assert!(html.contains("id=\"form-error\" class=\"error-banner\" data-form-error role=\"alert\" hidden"));
         assert!(html.contains("action=\"/api/organizations/registration\""));
         assert!(!html.contains("name=\"slug\""));
         assert!(!html.contains("data-api-action"));
@@ -907,6 +933,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["ok"], false);
         assert_eq!(body["error"]["code"], "UNAUTHORIZED");
+        assert_eq!(body["error"]["messageKey"], "api.error.signInRequired");
     }
 
     #[tokio::test]

@@ -54,10 +54,10 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
     let validated = match input.validate() {
         Ok(v) => v,
         Err(LoginValidationError::InvalidEmail) => {
-            return validation_error("Enter a valid email address and password.", &[("email", "Enter a valid email address.")]);
+            return validation_error("Enter a valid email address and password.", "validation.login.credentials", &[("email", "Enter a valid email address.", "validation.email")]);
         }
         Err(LoginValidationError::InvalidPassword) => {
-            return validation_error("Enter a valid email address and password.", &[("password", "Enter a valid password.")]);
+            return validation_error("Enter a valid email address and password.", "validation.login.credentials", &[("password", "Enter a valid password.", "validation.password")]);
         }
     };
 
@@ -70,10 +70,10 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
 
     match context.authenticator.login(credentials).await {
         Ok(session) => with_session_cookie(api_success(StatusCode::OK, ApiRedirectResponse::redirect_to("/dashboard")), &session.id, &context.cookies),
-        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Incorrect email or password."),
+        Err(AuthenticationError::InvalidCredentials) => api_error(StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Incorrect email or password.", "api.login.invalidCredentials"),
         Err(AuthenticationError::Database(error)) => {
             tracing::error!(?error, "database error during login");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic")
         }
 
         Err(AuthenticationError::Session(session_err)) => {
@@ -85,11 +85,11 @@ pub async fn login(State(context): State<Context>, ConnectInfo(peer): ConnectInf
                     tracing::error!("session serialization bug during login: {session_err}")
                 }
             }
-            api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again.")
+            api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again.", "api.error.unavailable")
         }
         Err(AuthenticationError::PasswordHash(error)) => {
             tracing::error!(?error, "password verification failed");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic")
         }
     }
 }

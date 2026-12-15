@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::{
     auth::{AuthenticatedUser, CurrentUser},
     config::{APP_NAME, APP_YEAR},
+    localization::Locale,
     services::member::{MemberError, MemberService},
     storage::{
         cache::CachedInvitation,
@@ -29,6 +30,7 @@ pub struct MembersQuery {
 pub struct MembersTemplate {
     app_name: &'static str,
     year: u16,
+    locale: Locale,
     organization_name: String,
     can_edit_profiles: bool,
     can_manage_members: bool,
@@ -52,7 +54,7 @@ pub struct MemberCard {
 
 pub struct RoleOption {
     value: &'static str,
-    label: &'static str,
+    label: String,
     selected: bool,
 }
 
@@ -73,9 +75,9 @@ pub struct CreateInvitationForm {
     email: String,
 }
 
-pub async fn get_page(State(service): State<Arc<MemberService>>, CurrentUser(user): CurrentUser, Query(query): Query<MembersQuery>) -> Response {
-    let notice = query.notice.as_deref().map(notice_text).unwrap_or_default();
-    match create_template(&service, &user, notice).await {
+pub async fn get_page(State(service): State<Arc<MemberService>>, CurrentUser(user): CurrentUser, Query(query): Query<MembersQuery>, locale: Locale) -> Response {
+    let notice = query.notice.as_deref().map(|notice| notice_text(notice, locale)).unwrap_or_default();
+    match create_template(&service, &user, &notice, locale).await {
         Ok(template) => no_store(template.into_response()),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "failed to load organization members page");
@@ -105,12 +107,13 @@ pub async fn revoke_invitation(Path(invitation_id): Path<String>, State(service)
     redirect_result(result, "invitation-revoked")
 }
 
-pub async fn create_invitation(State(service): State<Arc<MemberService>>, CurrentUser(user): CurrentUser, Form(input): Form<CreateInvitationForm>) -> Response {
+pub async fn create_invitation(State(service): State<Arc<MemberService>>, CurrentUser(user): CurrentUser, locale: Locale, Form(input): Form<CreateInvitationForm>) -> Response {
     if let Err(error) = service.create_invitation(user.organization.id, user.member_id, user.role, &input.email, Role::Member).await {
         return redirect_notice(management_error_notice(&error));
     }
 
-    match create_template(&service, &user, "invitation-created").await {
+    let notice = notice_text("invitation-created", locale);
+    match create_template(&service, &user, &notice, locale).await {
         Ok(template) => no_store(template.into_response()),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "invitation was created but the members page could not be rendered");
@@ -119,15 +122,15 @@ pub async fn create_invitation(State(service): State<Arc<MemberService>>, Curren
     }
 }
 
-async fn create_template(service: &MemberService, user: &AuthenticatedUser, notice: &str) -> Result<MembersTemplate, MemberError> {
+async fn create_template(service: &MemberService, user: &AuthenticatedUser, notice: &str, locale: Locale) -> Result<MembersTemplate, MemberError> {
     let (members, invitations) = service.list_members(user.organization.id).await?;
-    let members = members.into_iter().map(|member| member_card(member, user)).collect();
+    let members = members.into_iter().map(|member| member_card(member, user, locale)).collect();
     let invitations = invitations.into_iter().map(invitation_card).collect();
 
-    Ok(MembersTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: user.organization.name.clone(), can_edit_profiles: user.role.can_edit_profiles(), can_manage_members: user.role.can_manage_organization(), members, invitations, notice: notice.to_owned() })
+    Ok(MembersTemplate { app_name: APP_NAME, year: APP_YEAR, locale, organization_name: user.organization.name.clone(), can_edit_profiles: user.role.can_edit_profiles(), can_manage_members: user.role.can_manage_organization(), members, invitations, notice: notice.to_owned() })
 }
 
-fn member_card(member: Member, user: &AuthenticatedUser) -> MemberCard {
+fn member_card(member: Member, user: &AuthenticatedUser, locale: Locale) -> MemberCard {
     let is_self = member.id == user.member_id;
     let is_owner = member.role == Role::Owner;
     let can_manage = user.role.can_manage_organization();
@@ -135,14 +138,14 @@ fn member_card(member: Member, user: &AuthenticatedUser) -> MemberCard {
     MemberCard {
         id: member.id,
         email: member.email,
-        role: role_label(member.role).to_owned(),
+        role: role_label(member.role, locale),
         role_class: role_class(member.role),
         joined_at: member.created_at.format("%Y-%m-%d").to_string(),
         is_self,
         can_change_role: can_manage && !is_self && !(user.role == Role::Admin && is_owner),
         can_remove: can_manage && !is_self && !(user.role == Role::Admin && is_owner),
         is_owner,
-        role_options: [Role::Member, Role::Recruiter, Role::Admin].into_iter().map(|role| RoleOption { value: role.as_str(), label: role_label(role), selected: role == member.role }).collect(),
+        role_options: [Role::Member, Role::Recruiter, Role::Admin].into_iter().map(|role| RoleOption { value: role.as_str(), label: role_label(role, locale), selected: role == member.role }).collect(),
     }
 }
 
@@ -150,13 +153,14 @@ fn invitation_card(invitation: CachedInvitation) -> InvitationCard {
     InvitationCard { id: invitation.id, email: invitation.email, expires_at: invitation.expires_at.format("%Y-%m-%d %H:%M UTC").to_string(), code: invitation.code }
 }
 
-fn role_label(role: Role) -> &'static str {
-    match role {
-        Role::Owner => "Owner",
-        Role::Admin => "Admin",
-        Role::Recruiter => "Recruiter",
-        Role::Member => "Member",
-    }
+fn role_label(role: Role, locale: Locale) -> String {
+    let key = match role {
+        Role::Owner => "members.role.owner",
+        Role::Admin => "members.role.admin",
+        Role::Recruiter => "members.role.recruiter",
+        Role::Member => "members.role.member",
+    };
+    locale.text(key)
 }
 
 fn role_class(role: Role) -> &'static str {
@@ -186,21 +190,22 @@ fn management_error_notice(error: &MemberError) -> &'static str {
     }
 }
 
-fn notice_text(notice: &str) -> &'static str {
-    match notice {
-        "role-updated" => "Member role updated.",
-        "member-removed" => "Member removed from the organization.",
-        "invitation-revoked" => "Invitation revoked.",
-        "invitation-created" => "Invitation created. The code remains available until this invitation expires or is revoked.",
-        "forbidden" => "You are not authorized to perform that action.",
-        "not-found" => "The requested member or invitation was not found in this organization.",
-        "last-owner" => "The organization's last owner cannot be removed or demoted.",
-        "invalid-role" => "Choose a valid role. Ownership transfer is not available yet.",
-        "invalid-input" => "Check the submitted information and try again.",
-        "conflict" => "That invitation already exists or the operation conflicts with current organization data.",
-        "operation-failed" => "The operation could not be completed. Please try again.",
-        _ => "",
-    }
+fn notice_text(notice: &str, locale: Locale) -> String {
+    let key = match notice {
+        "role-updated" => "members.notice.roleUpdated",
+        "member-removed" => "members.notice.memberRemoved",
+        "invitation-revoked" => "members.notice.invitationRevoked",
+        "invitation-created" => "members.notice.invitationCreated",
+        "forbidden" => "members.notice.forbidden",
+        "not-found" => "members.notice.notFound",
+        "last-owner" => "members.notice.lastOwner",
+        "invalid-role" => "members.notice.invalidRole",
+        "invalid-input" => "members.notice.invalidInput",
+        "conflict" => "members.notice.conflict",
+        "operation-failed" => "members.notice.operationFailed",
+        _ => return String::new(),
+    };
+    locale.text(key)
 }
 
 #[cfg(test)]
@@ -210,8 +215,17 @@ mod tests {
     #[test]
     fn pending_invitation_renders_its_role_and_cached_code() {
         let code = "a".repeat(32);
-        let template =
-            MembersTemplate { app_name: APP_NAME, year: APP_YEAR, organization_name: "Example Organization".to_owned(), can_edit_profiles: true, can_manage_members: true, members: Vec::new(), invitations: vec![InvitationCard { id: "invitation-id".to_owned(), email: "invitee@example.com".to_owned(), expires_at: "2026-12-11 20:00 UTC".to_owned(), code: code.clone() }], notice: String::new() };
+        let template = MembersTemplate {
+            app_name: APP_NAME,
+            year: APP_YEAR,
+            locale: Locale::English,
+            organization_name: "Example Organization".to_owned(),
+            can_edit_profiles: true,
+            can_manage_members: true,
+            members: Vec::new(),
+            invitations: vec![InvitationCard { id: "invitation-id".to_owned(), email: "invitee@example.com".to_owned(), expires_at: "2026-12-11 20:00 UTC".to_owned(), code: code.clone() }],
+            notice: String::new(),
+        };
 
         let html = template.render().unwrap();
 
@@ -224,9 +238,9 @@ mod tests {
 }
 
 fn redirect_notice(notice: &str) -> Response {
-    let notice = match notice_text(notice) {
-        "" => "operation-failed",
-        _ => notice,
+    let notice = match notice {
+        "role-updated" | "member-removed" | "invitation-revoked" | "invitation-created" | "forbidden" | "not-found" | "last-owner" | "invalid-role" | "invalid-input" | "conflict" | "operation-failed" => notice,
+        _ => "operation-failed",
     };
     Redirect::to(&format!("/members?notice={notice}")).into_response()
 }

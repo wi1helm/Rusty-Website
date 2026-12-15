@@ -24,9 +24,9 @@ fn create_default_profile_image(organization_id: i64, image_type: ImageType, sto
 }
 
 pub fn default_logo(organization_id: i64) -> Result<NewImage, String> {
-    create_default_profile_image(organization_id, ImageType::Logo, DEFAULT_LOGO_KEY, include_bytes!("../../../static/defaults/default_logo.webp"))
+    create_default_profile_image(organization_id, ImageType::Logo, DEFAULT_LOGO_KEY, include_bytes!("../../../frontend/static/defaults/default_logo.webp"))
 }
 
 pub fn default_banner(organization_id: i64) -> Result<NewImage, String> {
-    create_default_profile_image(organization_id, ImageType::Banner, DEFAULT_BANNER_KEY, include_bytes!("../../../static/defaults/default_banner.webp"))
+    create_default_profile_image(organization_id, ImageType::Banner, DEFAULT_BANNER_KEY, include_bytes!("../../../frontend/static/defaults/default_banner.webp"))
 }

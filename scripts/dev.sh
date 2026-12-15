@@ -120,7 +120,7 @@ start_server() {
   echo "JavaScript tests -> Rust tests -> Rust server"
   echo
 
-  setsid env RUSTY_DEV_MANAGED=1 bash -c 'cd "$1"; exec cargo watch -w static/js -w package.json -s "$2"' _ "$ROOT" "$WATCH_COMMAND" &
+  setsid env RUSTY_DEV_MANAGED=1 bash -c 'cd "$1"; exec cargo watch -w src -w frontend/templates -w frontend/static -w frontend/locales -w Cargo.toml -w Cargo.lock -w package.json -s "$2"' _ "$ROOT" "$WATCH_COMMAND" &
 
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PID_FILE"

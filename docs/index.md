@@ -1,37 +1,39 @@
-# Rusty-NoName documentation
+# Rusty-NoName technical guide
 
-This is the starting point for understanding the project: what it does, how it is built, why choices were made, and what still needs attention.
+Start with the feature stories to understand the ideas behind the interface and how those ideas move through the code. Architecture references, decisions, and dated development notes support those stories; they are not the primary explanation of what a feature means.
 
-## Start here
+## Feature stories
 
-- [About these docs](about-these-docs.md) — how pages, decisions, and work items fit together.
-- [Glossary](glossary.md) — project terms in plain words.
-- [Backend overview](backend/overview.md)
-- [Frontend overview](frontend/overview.md)
+- [A map can be an input, not just a map](features/location-input.md) — drawing a geographic area instead of entering an exact address, and how the chooser is reused.
+- [Why the Canvas globe can still feel slow](features/globe-performance.md) — the confirmed rendering costs, data sizes, local measurements, and what still needs browser profiling.
+- [The search screen is a prototype](features/search-prototype.md) — what the homepage does today and what must be defined before it can return real results.
+- [How the organization profile graph works](features/profile-graph.md) — positions, connections, ELK layout, validation, and persistence.
+- [From image upload to stored profile image](features/profile-images.md) — upload limits, validation, normalization, and the unresolved WebP rationale.
+
+## Technical foundations
+
+- [Frontend overview](frontend/overview.md) — templates, browser modules, and how page behavior is organized.
+- [Backend overview](backend/overview.md) — Axum routes, application layers, and storage boundaries.
+- [The API contract](backend/api-contract.md) — request formats, response envelopes, errors, and browser-side handling.
+- [API route inventory](backend/api-audit.md) — endpoint-by-endpoint reference.
+- [English and Swedish interface](frontend/localization.md) — locale preference, translated UI, and API error identifiers.
 - [Development and testing](development.md)
 - [Configuration and operations](operations/configuration.md)
-- [Work items](work-items.md) — one index for bugs, security concerns, decisions, and follow-ups.
 
-## Product direction
+## Product and project context
 
-- [Jobbkartan: vision and basic model](product/jobbkartan.md) — the product concept and questions that are intentionally still open.
+- [Jobbkartan: vision and basic model](product/jobbkartan.md) — product hypotheses, separate from features that are already implemented.
+- [Glossary](glossary.md) — terms used across the project.
+- [Work items](work-items.md) — known bugs, security concerns, decisions, and follow-ups.
+- [About these docs](about-these-docs.md) — how to write and maintain topic-focused technical articles.
 
 ## Decisions and history
 
-- [Globe wheel intent](decisions/0001-globe-wheel-intent.md) — distinguish zoom from page scrolling over the globe.
-- [Globe drawing gesture](decisions/0002-globe-drawing-gesture.md) — keep drawing to one continuous press and close near the start.
-- [Position location view](decisions/0003-position-location-view.md) — save and restore the map view for position locations.
-- [Contextual help placement](decisions/0004-contextual-help-placement.md) — keep help controls on component frame edges, away from busy content.
-- [Organization URL slugs](decisions/0005-organization-url-slugs.md) — normalize generated organization URLs and isolate one collision fallback.
-- [Dashboard content](decisions/0006-dashboard-statistics.md) — defer replacing the dashboard mockup until its product direction is ready.
-- [Session lifetime configuration](decisions/0007-session-lifetime-configuration.md) — configure server-side session expiry while retaining the 24-hour default.
-- [Globe and phone-layout devlog](devlog/2026-12-15-globe-and-phone-layout.md)
-- [ADR template](decisions/0000-template.md) — record why a technical decision was made.
-- [Devlog template](devlog/0000-template.md) — record how the project got here.
+- [Architecture decision records](decisions/index.md) — why important technical choices were made.
+- [Development history](devlog/index.md) — dated notes, kept as a chronology rather than the feature guide.
+- [Security and architecture review](security/audit-report.md)
 
 ## Project references
 
 - [Project README](../README.md)
-- [API audit](backend/api-audit.md)
-- [Security and architecture review](security/audit-report.md)
 - Database diagrams: [v1](database/Database-ER-Diagram-v1.svg), [v2](database/Database%20Er-Diagram%20v2.drawio.svg), and [v3](database/Databas-ER-Diagram-v3.svg).

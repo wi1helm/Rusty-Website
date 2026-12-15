@@ -6,11 +6,11 @@ ARG SQLX_OFFLINE=true
 ENV SQLX_OFFLINE=${SQLX_OFFLINE}
 
 COPY Cargo.toml Cargo.lock ./
-COPY src ./src
-COPY static ./static
-COPY templates ./templates
+COPY askama.toml ./askama.toml
 COPY migrations ./migrations
 COPY .sqlx ./.sqlx
+COPY frontend ./frontend
+COPY src ./src
 
 RUN cargo build --release
 
@@ -23,7 +23,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=builder /app/target/release/rusty-noname .
-COPY --from=builder /app/static ./static
+COPY --from=builder /app/frontend/static ./frontend/static
 
 USER 10001:10001
 

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ locale.text("error.page.notFoundTitle") }}{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/pages/not_found.css">
+{% endblock %}
+
+{% block content %}
+<main class="not-found">
+  <div class="not-found-card">
+    <p class="not-found-code">404</p>
+
+    <h1>{{ locale.text("error.page.notFoundTitle") }}</h1>
+
+    <p class="muted">
+      {{ locale.text("error.page.notFoundDescription") }}
+    </p>
+
+    <a href="/organization" class="button primary">
+      {{ locale.text("error.page.backHome") }}
+    </a>
+  </div>
+</main>
+{% endblock %}

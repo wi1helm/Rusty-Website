@@ -69,25 +69,33 @@ pub async fn register(State(context): State<Context>, Json(input): Json<Registra
     let validated = match input.validate() {
         Ok(v) => v,
         Err(RegistrationValidationError::InvalidEmail) => {
-            return validation_error("Please enter a valid email address.", &[("email", "Please enter a valid email address.")]);
+            return validation_error("Please enter a valid email address.", "validation.email", &[("email", "Please enter a valid email address.", "validation.email")]);
         }
         Err(RegistrationValidationError::InvalidPassword) => {
-            return validation_error("Password must be at least 8 characters long.", &[("password", "Password must be at least 8 characters long.")]);
+            return validation_error("Password must be at least 8 characters long.", "validation.registration.passwordLength", &[("password", "Password must be at least 8 characters long.", "validation.registration.passwordLength")]);
         }
         Err(RegistrationValidationError::InvalidName) => {
-            return validation_error("Please enter a valid organization name.", &[("name", "Please enter a valid organization name.")]);
+            return validation_error("Please enter a valid organization name.", "validation.organization.name", &[("name", "Please enter a valid organization name.", "validation.organization.name")]);
         }
         Err(RegistrationValidationError::PasswordMismatch) => {
-            return validation_error("Passwords do not match.", &[("confirm", "Passwords do not match.")]);
+            return validation_error("Passwords do not match.", "validation.password.mismatch", &[("confirm", "Passwords do not match.", "validation.password.mismatch")]);
         }
     };
 
     let slug = organization_slug_from_name(&validated.name).chars().take(63).collect::<String>();
     if slug.is_empty() {
-        return validation_error("Please choose an organization name that can be used in a URL.", &[("name", "Enter a name that contains letters or numbers.")]);
+        return validation_error(
+            "Please choose an organization name that can be used in a URL.",
+            "validation.registration.slugEmpty",
+            &[("name", "Enter a name that contains letters or numbers.", "validation.registration.slugCharacters")],
+        );
     }
     if is_reserved_organization_slug(&slug) {
-        return validation_error("That organization name uses a reserved URL. Please choose another name.", &[("name", "Choose a different organization name.")]);
+        return validation_error(
+            "That organization name uses a reserved URL. Please choose another name.",
+            "validation.registration.reservedSlug",
+            &[("name", "Choose a different organization name.", "validation.registration.differentName")],
+        );
     }
 
     if let Err(error) = context.rate_limiter.check_account_onboarding_email_request(&validated.email).await {
@@ -99,36 +107,36 @@ pub async fn register(State(context): State<Context>, Json(input): Json<Registra
     let session = match context.registration_service.register_organization(organization, validated.email, validated.password).await {
         Ok(session) => session,
         Err(RegistrationError::Organization(error)) => {
-            let (status, code, message) = registration_error(error);
-            return api_error(status, code, message);
+            let (status, code, message, message_key) = registration_error(error);
+            return api_error(status, code, message, message_key);
         }
         Err(RegistrationError::PasswordHash(error)) => {
             tracing::error!(?error, "failed to hash registration password");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
         Err(RegistrationError::AccountCreatedWithoutSession) => {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "Your account is ready, but we couldn't sign you in. Please log in.");
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "Your account is ready, but we couldn't sign you in. Please log in.", "api.registration.accountReady");
         }
         Err(RegistrationError::Authentication(error)) => {
             tracing::error!(?error, "failed to establish registration session");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
         Err(error) => {
             tracing::error!(?error, "organization registration failed");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
     };
 
     with_session_cookie(api_success(StatusCode::CREATED, ApiRedirectResponse::redirect_to("/dashboard")), &session.id, &context.cookies)
 }
 
-fn registration_error(error: OrganizationRegistrationError) -> (StatusCode, ApiErrorCode, &'static str) {
+fn registration_error(error: OrganizationRegistrationError) -> (StatusCode, ApiErrorCode, &'static str, &'static str) {
     match error {
-        OrganizationRegistrationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "An organization with that URL already exists."),
-        OrganizationRegistrationError::MemberAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "We couldn't complete registration. Please try again, or log in if you already have access."),
+        OrganizationRegistrationError::OrganizationSlugAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "An organization with that URL already exists.", "api.registration.slugExists"),
+        OrganizationRegistrationError::MemberAlreadyExists => (StatusCode::CONFLICT, ApiErrorCode::Conflict, "We couldn't complete registration. Please try again, or log in if you already have access.", "api.registration.accountExists"),
         OrganizationRegistrationError::Database(error) => {
             tracing::error!(?error, "database error during registration");
-            (StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.")
+            (StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic")
         }
     }
 }
@@ -177,10 +185,11 @@ mod tests {
 
     #[test]
     fn duplicate_email_uses_a_neutral_structured_registration_error() {
-        let (status, code, message) = registration_error(OrganizationRegistrationError::MemberAlreadyExists);
+        let (status, code, message, message_key) = registration_error(OrganizationRegistrationError::MemberAlreadyExists);
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(code, ApiErrorCode::Conflict);
+        assert_eq!(message_key, "api.registration.accountExists");
         assert!(!message.contains("email"));
     }
 

@@ -16,8 +16,11 @@ use crate::storage::database::{GraphRepository, NewPosition, NewPositionConnecti
 
 const MAX_POSITIONS: usize = 500;
 const MAX_CONNECTIONS: usize = 5_000;
-const MAX_STATUS_INFORMATION_SIZE: usize = 10_000;
-const MAX_LOCATION_VERTICES: usize = 256;
+const MAX_STATUS_INFORMATION_SIZE: usize = 512 * 1024;
+const MAX_LOCATION_VERTICES: usize = 20_000;
+const MAX_LOCATION_POLYGONS: usize = 128;
+const MAX_LOCATION_INTERSECTION_CANDIDATES: usize = 2_000_000;
+const LOCATION_EARTH_RADIUS_METERS: f64 = 6_371_008.8;
 const MIN_LOCATION_VIEW_ZOOM: f64 = 1.5;
 const MAX_LOCATION_VIEW_ZOOM: f64 = 22.0;
 
@@ -107,10 +110,7 @@ fn validate_location_view(view: &Value) -> Result<(), GraphValidationError> {
     let Some(zoom) = object.get("zoom").and_then(Value::as_f64) else {
         return Err(invalid());
     };
-    if !longitude.is_finite() || !(-180.0..=180.0).contains(&longitude)
-        || !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude)
-        || !zoom.is_finite() || !(MIN_LOCATION_VIEW_ZOOM..=MAX_LOCATION_VIEW_ZOOM).contains(&zoom)
-    {
+    if !longitude.is_finite() || !(-180.0..=180.0).contains(&longitude) || !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude) || !zoom.is_finite() || !(MIN_LOCATION_VIEW_ZOOM..=MAX_LOCATION_VIEW_ZOOM).contains(&zoom) {
         return Err(invalid());
     }
     Ok(())
@@ -121,106 +121,251 @@ fn validate_location(location: &Value) -> Result<(), GraphValidationError> {
     let Some(object) = location.as_object() else {
         return Err(invalid());
     };
-    if object.len() != 2 || object.get("type").and_then(Value::as_str) != Some("Polygon") {
+    if object.len() != 2 {
         return Err(invalid());
     }
-    let Some(rings) = object.get("coordinates").and_then(Value::as_array) else {
-        return Err(invalid());
-    };
-    if rings.len() != 1 {
-        return Err(invalid());
-    }
-    let Some(ring) = rings[0].as_array() else {
+    let Some(coordinates) = object.get("coordinates").and_then(Value::as_array) else {
         return Err(invalid());
     };
-    if ring.len() < 4 || ring.len() > MAX_LOCATION_VERTICES + 1 {
-        return Err(invalid());
-    }
+    let location_type = object.get("type").and_then(Value::as_str).ok_or_else(invalid)?;
+    let ring_values = match location_type {
+        "Polygon" if coordinates.len() == 1 => vec![&coordinates[0]],
+        "MultiPolygon" if !coordinates.is_empty() && coordinates.len() <= MAX_LOCATION_POLYGONS => {
+            let mut rings = Vec::with_capacity(coordinates.len());
+            for polygon in coordinates {
+                let Some(polygon) = polygon.as_array() else {
+                    return Err(invalid());
+                };
+                if polygon.len() != 1 {
+                    return Err(invalid());
+                }
+                rings.push(&polygon[0]);
+            }
+            rings
+        }
+        _ => return Err(invalid()),
+    };
 
-    let mut coordinates = Vec::with_capacity(ring.len());
-    for coordinate in ring {
-        let Some(pair) = coordinate.as_array() else {
+    let mut vertices = Vec::with_capacity(ring_values.len());
+    let mut total_vertices = 0;
+    for ring_value in ring_values {
+        let Some(ring) = ring_value.as_array() else {
             return Err(invalid());
         };
-        if pair.len() != 2 {
+        if ring.len() < 4 || ring.len() > MAX_LOCATION_VERTICES + 1 {
             return Err(invalid());
         }
-        let Some(longitude) = pair[0].as_f64() else {
-            return Err(invalid());
-        };
-        let Some(latitude) = pair[1].as_f64() else {
-            return Err(invalid());
-        };
-        if !longitude.is_finite() || !latitude.is_finite() || !(-180.0..=180.0).contains(&longitude) || !(-90.0..=90.0).contains(&latitude) {
+        let mut coordinates = Vec::with_capacity(ring.len());
+        let mut distinct_vertices = HashSet::with_capacity(ring.len());
+        for coordinate in ring {
+            let Some(pair) = coordinate.as_array() else {
+                return Err(invalid());
+            };
+            if pair.len() != 2 {
+                return Err(invalid());
+            }
+            let Some(longitude) = pair[0].as_f64() else {
+                return Err(invalid());
+            };
+            let Some(latitude) = pair[1].as_f64() else {
+                return Err(invalid());
+            };
+            if !longitude.is_finite() || !latitude.is_finite() || !(-180.0..=180.0).contains(&longitude) || !(-90.0..=90.0).contains(&latitude) {
+                return Err(invalid());
+            }
+            coordinates.push((longitude, latitude));
+            distinct_vertices.insert((coordinate_key(longitude), coordinate_key(latitude)));
+        }
+        if coordinates.first() != coordinates.last() {
             return Err(invalid());
         }
-        coordinates.push((longitude, latitude));
+        let ring_vertices = &coordinates[..coordinates.len() - 1];
+        if distinct_vertices.len() < 3 {
+            return Err(invalid());
+        }
+        let mut unwrapped = Vec::with_capacity(ring_vertices.len());
+        for &(longitude, latitude) in ring_vertices {
+            let mut longitude = longitude;
+            if let Some((previous_longitude, _)) = unwrapped.last() {
+                while longitude - previous_longitude > 180.0 {
+                    longitude -= 360.0;
+                }
+                while longitude - previous_longitude < -180.0 {
+                    longitude += 360.0;
+                }
+            }
+            unwrapped.push((longitude, latitude));
+        }
+        let closing_longitude = unwrapped[0].0 + 360.0 * ((unwrapped.last().expect("ring has points").0 - unwrapped[0].0) / 360.0).round();
+        if (closing_longitude - unwrapped.last().expect("ring has points").0).abs() > 180.0 || (closing_longitude - unwrapped[0].0).abs() > 1e-10 {
+            return Err(invalid());
+        }
+        if spherical_ring_area(&unwrapped) <= 1e-4 {
+            return Err(invalid());
+        }
+        total_vertices += ring_vertices.len();
+        if total_vertices > MAX_LOCATION_VERTICES {
+            return Err(invalid());
+        }
+        vertices.push(unwrapped);
     }
 
-    if coordinates.first() != coordinates.last() {
-        return Err(invalid());
-    }
-    let vertices = &coordinates[..coordinates.len() - 1];
-    let mut distinct_vertices = Vec::with_capacity(vertices.len());
-    for coordinate in vertices {
-        if !distinct_vertices.contains(coordinate) {
-            distinct_vertices.push(*coordinate);
+    if location_type == "MultiPolygon" {
+        let reference_longitude = vertices[0][0].0;
+        for ring in vertices.iter_mut().skip(1) {
+            let shift = 360.0 * ((reference_longitude - ring[0].0) / 360.0).round();
+            for coordinate in ring {
+                coordinate.0 += shift;
+            }
         }
     }
-    if distinct_vertices.len() < 3 {
+    if has_location_intersections(&vertices).map_err(|_| invalid())? {
         return Err(invalid());
     }
-    if vertices.iter().enumerate().any(|(index, point)| (point.0 - vertices[(index + 1) % vertices.len()].0).abs() > 180.0) {
-        return Err(invalid());
+    if location_type == "MultiPolygon" {
+        for first in 0..vertices.len() {
+            for second in first + 1..vertices.len() {
+                if point_in_ring(vertices[first][0], &vertices[second]) || point_in_ring(vertices[second][0], &vertices[first]) {
+                    return Err(invalid());
+                }
+            }
+        }
     }
-
-    let double_area = vertices.iter().enumerate().fold(0.0, |area, (index, current)| {
-        let next = vertices[(index + 1) % vertices.len()];
-        area + current.0 * next.1 - next.0 * current.1
-    });
-    if double_area.abs() <= 1e-12 || has_self_intersections(vertices) {
-        return Err(invalid());
-    }
-
     Ok(())
 }
 
-fn has_self_intersections(ring: &[(f64, f64)]) -> bool {
-    for first in 0..ring.len() {
-        let first_end = (first + 1) % ring.len();
-        for second in first + 1..ring.len() {
-            let second_end = (second + 1) % ring.len();
-            if first_end == second || second_end == first {
+fn coordinate_key(value: f64) -> u64 {
+    if value == 0.0 { 0.0f64.to_bits() } else { value.to_bits() }
+}
+
+#[derive(Clone, Copy)]
+struct LocationSegment {
+    ring_index: usize,
+    index: usize,
+    ring_length: usize,
+    start: (f64, f64),
+    end: (f64, f64),
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn has_location_intersections(rings: &[Vec<(f64, f64)>]) -> Result<bool, ()> {
+    let mut segments = Vec::new();
+    for (ring_index, ring) in rings.iter().enumerate() {
+        for index in 0..ring.len() {
+            let start = ring[index];
+            let end = ring[(index + 1) % ring.len()];
+            let segment_length = angular_distance(vector_for(start), vector_for(end)).to_degrees();
+            let maximum_latitude = start.1.abs().max(end.1.abs()) + segment_length;
+            let longitude_margin = if maximum_latitude >= 89.999_999 { 180.0 } else { segment_length / maximum_latitude.to_radians().cos().max(0.000_001) * 1.01 };
+            segments.push(LocationSegment { ring_index, index, ring_length: ring.len(), start, end, min_x: start.0.min(end.0) - longitude_margin, max_x: start.0.max(end.0) + longitude_margin, min_y: (start.1.min(end.1) - segment_length).max(-90.0), max_y: (start.1.max(end.1) + segment_length).min(90.0) });
+        }
+    }
+    segments.sort_by(|left, right| left.min_x.total_cmp(&right.min_x));
+
+    let mut comparisons = 0;
+    for first in 0..segments.len() {
+        let left = segments[first];
+        for right in segments.iter().skip(first + 1).take_while(|right| right.min_x <= left.max_x) {
+            if left.ring_index == right.ring_index {
+                let index_difference = left.index.abs_diff(right.index);
+                if index_difference == 1 || index_difference == left.ring_length - 1 {
+                    continue;
+                }
+            }
+            comparisons += 1;
+            if comparisons > MAX_LOCATION_INTERSECTION_CANDIDATES {
+                return Err(());
+            }
+            if right.max_y < left.min_y || left.max_y < right.min_y {
                 continue;
             }
-            if segments_intersect(ring[first], ring[first_end], ring[second], ring[second_end]) {
-                return true;
+            if spherical_segments_intersect(left.start, left.end, right.start, right.end) {
+                return Ok(true);
             }
         }
     }
-    false
+    Ok(false)
 }
 
-fn segments_intersect(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
-    const EPSILON: f64 = 1e-10;
-    let ab_c = orientation(a, b, c);
-    let ab_d = orientation(a, b, d);
-    let cd_a = orientation(c, d, a);
-    let cd_b = orientation(c, d, b);
+fn point_in_ring(point: (f64, f64), ring: &[(f64, f64)]) -> bool {
+    let point = vector_for(point);
+    let mut winding = 0.0;
+    for index in 0..ring.len() {
+        let start = vector_for(ring[index]);
+        let end = vector_for(ring[(index + 1) % ring.len()]);
+        let start_dot = dot(point, start);
+        let end_dot = dot(point, end);
+        let projected_start = [start[0] - point[0] * start_dot, start[1] - point[1] * start_dot, start[2] - point[2] * start_dot];
+        let projected_end = [end[0] - point[0] * end_dot, end[1] - point[1] * end_dot, end[2] - point[2] * end_dot];
+        if vector_length(projected_start) < 1e-12 || vector_length(projected_end) < 1e-12 {
+            return true;
+        }
+        winding += dot(point, cross(projected_start, projected_end)).atan2(dot(projected_start, projected_end));
+    }
+    winding.abs() > std::f64::consts::PI
+}
 
-    if ((ab_c > EPSILON && ab_d < -EPSILON) || (ab_c < -EPSILON && ab_d > EPSILON)) && ((cd_a > EPSILON && cd_b < -EPSILON) || (cd_a < -EPSILON && cd_b > EPSILON)) {
+fn vector_for((longitude, latitude): (f64, f64)) -> [f64; 3] {
+    let longitude = longitude.to_radians();
+    let latitude = latitude.to_radians();
+    let latitude_radius = latitude.cos();
+    [latitude_radius * longitude.cos(), latitude_radius * longitude.sin(), latitude.sin()]
+}
+
+fn cross(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
+    [left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2], left[0] * right[1] - left[1] * right[0]]
+}
+
+fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+}
+
+fn vector_length(vector: [f64; 3]) -> f64 {
+    dot(vector, vector).sqrt()
+}
+
+fn angular_distance(left: [f64; 3], right: [f64; 3]) -> f64 {
+    vector_length(cross(left, right)).atan2(dot(left, right))
+}
+
+fn point_on_minor_arc(point: [f64; 3], start: [f64; 3], end: [f64; 3]) -> bool {
+    angular_distance(start, point) + angular_distance(point, end) <= angular_distance(start, end) + 1e-9
+}
+
+fn spherical_segments_intersect(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+    let first = [vector_for(a), vector_for(b)];
+    let second = [vector_for(c), vector_for(d)];
+    let first_normal = cross(first[0], first[1]);
+    let second_normal = cross(second[0], second[1]);
+    let intersections = cross(first_normal, second_normal);
+    let intersection_length = vector_length(intersections);
+    if vector_length(first_normal) < 1e-12 || vector_length(second_normal) < 1e-12 {
         return true;
     }
-    (ab_c.abs() <= EPSILON && lies_on_segment(c, a, b)) || (ab_d.abs() <= EPSILON && lies_on_segment(d, a, b)) || (cd_a.abs() <= EPSILON && lies_on_segment(a, c, d)) || (cd_b.abs() <= EPSILON && lies_on_segment(b, c, d))
+    if intersection_length < 1e-12 {
+        return point_on_minor_arc(first[0], second[0], second[1]) || point_on_minor_arc(first[1], second[0], second[1]) || point_on_minor_arc(second[0], first[0], first[1]) || point_on_minor_arc(second[1], first[0], first[1]);
+    }
+    let intersection = intersections.map(|value| value / intersection_length);
+    let opposite = intersection.map(|value| -value);
+    [intersection, opposite].into_iter().any(|point| point_on_minor_arc(point, first[0], first[1]) && point_on_minor_arc(point, second[0], second[1]))
 }
 
-fn orientation(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
-    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
-}
-
-fn lies_on_segment(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> bool {
-    const EPSILON: f64 = 1e-10;
-    point.0 >= start.0.min(end.0) - EPSILON && point.0 <= start.0.max(end.0) + EPSILON && point.1 >= start.1.min(end.1) - EPSILON && point.1 <= start.1.max(end.1) + EPSILON
+fn spherical_ring_area(ring: &[(f64, f64)]) -> f64 {
+    let area = ring
+        .iter()
+        .enumerate()
+        .fold(0.0, |sum, (index, current)| {
+            let next = ring[(index + 1) % ring.len()];
+            sum + (next.0 - current.0).to_radians() * (2.0 + current.1.to_radians().sin() + next.1.to_radians().sin())
+        })
+        .abs()
+        / 2.0;
+    let sphere_area = 4.0 * std::f64::consts::PI;
+    let area = area.rem_euclid(sphere_area);
+    area.min(sphere_area - area) * LOCATION_EARTH_RADIUS_METERS.powi(2)
 }
 
 impl GraphUpdateRequest {
@@ -313,34 +458,42 @@ impl GraphUpdateRequest {
 
 pub async fn update(State(graph): State<Arc<dyn GraphRepository>>, CurrentUser(user): CurrentUser, Json(input): Json<GraphUpdateRequest>) -> impl IntoResponse {
     if !user.role.can_edit_profiles() {
-        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.", "api.profile.roleCannotEdit");
     }
 
     let (positions_input, connections) = match input.validate() {
         Ok(graph) => graph,
         Err(error) => {
-            let message = match error {
-                GraphValidationError::InvalidGraph => "The organization graph contains invalid or unsupported data.",
-                GraphValidationError::InvalidLocation => "An open-position location must be a valid closed GeoJSON Polygon with at most 256 vertices and coordinates in longitude and latitude ranges.",
-                GraphValidationError::InvalidLocationView => "An open-position location view must have a valid center and zoom and be saved with its location.",
-                GraphValidationError::LocationNotAllowed => "Location data is only allowed on open positions.",
-                GraphValidationError::StatusInformationTooLarge => "Each status information value, including its location and map view, must be 10,000 bytes or less.",
+            let (message, message_key, field_message, field_key) = match error {
+                GraphValidationError::InvalidGraph => ("The organization graph contains invalid or unsupported data.", "validation.graph.invalid", "Check the positions and connections.", "validation.graph.checkPositions"),
+                GraphValidationError::InvalidLocation => (
+                    "An open-position location must be a valid closed GeoJSON Polygon or MultiPolygon with at most 20,000 total vertices and coordinates in longitude and latitude ranges.",
+                    "validation.graph.invalidLocation",
+                    "Check the open-position location.",
+                    "validation.graph.checkLocation",
+                ),
+                GraphValidationError::InvalidLocationView => (
+                    "An open-position location view must have a valid center and zoom and be saved with its location.",
+                    "validation.graph.invalidLocationView",
+                    "Check the open-position map view.",
+                    "validation.graph.checkLocationView",
+                ),
+                GraphValidationError::LocationNotAllowed => ("Location data is only allowed on open positions.", "validation.graph.locationNotAllowed", "Remove location data from non-open positions.", "validation.graph.removeLocation"),
+                GraphValidationError::StatusInformationTooLarge => (
+                    "Each status information value, including its location and map view, must be 512 KiB or less.",
+                    "validation.graph.statusTooLarge",
+                    "Reduce the position status information.",
+                    "validation.graph.reduceStatus",
+                ),
             };
-            let field_message = match error {
-                GraphValidationError::InvalidGraph => "Check the positions and connections.",
-                GraphValidationError::InvalidLocation => "Check the open-position location.",
-                GraphValidationError::InvalidLocationView => "Check the open-position map view.",
-                GraphValidationError::LocationNotAllowed => "Remove location data from non-open positions.",
-                GraphValidationError::StatusInformationTooLarge => "Reduce the position status information.",
-            };
-            return validation_error(message, &[("positions", field_message)]);
+            return validation_error(message, message_key, &[("positions", field_message, field_key)]);
         }
     };
     match graph.replace_graph_by_organization_id(user.organization.id, positions_input, connections).await {
         Ok(()) => api_success(StatusCode::OK, serde_json::json!({})),
         Err(error) => {
             tracing::error!(?error, organization_id = user.organization.id, "failed to update organization graph");
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "The organization graph could not be saved. Please try again.")
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "The organization graph could not be saved. Please try again.", "api.profile.graphSave")
         }
     }
 }
@@ -372,6 +525,19 @@ mod tests {
             "type": "Polygon",
             "coordinates": [[[10.0, 10.0], [14.0, 10.0], [12.0, 13.0], [10.0, 10.0]]]
         })
+    }
+
+    fn detailed_ring(vertex_count: usize, radius: f64) -> Vec<Value> {
+        let mut ring = (0..vertex_count)
+            .map(|index| {
+                let angle = index as f64 * std::f64::consts::TAU / vertex_count as f64;
+                let longitude = (18.0 + angle.cos() * radius * 1_000_000.0).round() / 1_000_000.0;
+                let latitude = (59.0 + angle.sin() * radius * 1_000_000.0).round() / 1_000_000.0;
+                json!([longitude, latitude])
+            })
+            .collect::<Vec<_>>();
+        ring.push(ring[0].clone());
+        ring
     }
 
     #[test]
@@ -422,6 +588,26 @@ mod tests {
     }
 
     #[test]
+    fn accepts_antimeridian_polygons_and_preserves_their_coordinates() {
+        let location = json!({
+            "type": "Polygon",
+            "coordinates": [[[179.0, 10.0], [-179.0, 10.0], [-179.0, 12.0], [179.0, 12.0], [179.0, 10.0]]]
+        });
+        let (positions, _) = request(vec![location_status("open", location.clone())], Vec::new()).validate().expect("a valid polygon crossing the antimeridian should be accepted");
+
+        assert_eq!(positions[0].statuses[0].information["location"], location);
+    }
+
+    #[test]
+    fn accepts_exact_multipart_location_geometry_over_the_old_limits() {
+        let ring = detailed_ring(16_680, 0.25);
+        let location = json!({"type": "MultiPolygon", "coordinates": [[ring]]});
+        let (positions, _) = request(vec![location_status("open", location.clone())], Vec::new()).validate().expect("exact multipart locations within the new bounded limits should be accepted");
+
+        assert_eq!(positions[0].statuses[0].information["location"], location);
+    }
+
+    #[test]
     fn accepts_a_valid_saved_open_location_view() {
         let mut input = location_status("open", valid_polygon());
         input.statuses[0].information["locationView"] = json!({
@@ -431,21 +617,18 @@ mod tests {
 
         let (positions, _) = request(vec![input], Vec::new()).validate().expect("valid view should be accepted");
 
-        assert_eq!(positions[0].statuses[0].information["locationView"], json!({
-            "center": [18.06, 59.33],
-            "zoom": 5.25
-        }));
+        assert_eq!(
+            positions[0].statuses[0].information["locationView"],
+            json!({
+                "center": [18.06, 59.33],
+                "zoom": 5.25
+            })
+        );
     }
 
     #[test]
     fn rejects_invalid_or_unattached_location_views() {
-        let invalid_views = [
-            json!({"center": [181.0, 0.0], "zoom": 5.0}),
-            json!({"center": [0.0, 91.0], "zoom": 5.0}),
-            json!({"center": [0.0, 0.0], "zoom": 99.0}),
-            json!({"center": [0.0], "zoom": 5.0}),
-            json!({"center": [0.0, 0.0], "zoom": "5"}),
-        ];
+        let invalid_views = [json!({"center": [181.0, 0.0], "zoom": 5.0}), json!({"center": [0.0, 91.0], "zoom": 5.0}), json!({"center": [0.0, 0.0], "zoom": 99.0}), json!({"center": [0.0], "zoom": 5.0}), json!({"center": [0.0, 0.0], "zoom": "5"})];
 
         for view in invalid_views {
             let mut input = location_status("open", valid_polygon());
@@ -484,20 +667,14 @@ mod tests {
             assert_eq!(error, GraphValidationError::InvalidLocation);
         }
 
-        let mut ring = (0..=MAX_LOCATION_VERTICES)
-            .map(|index| {
-                let angle = index as f64 * std::f64::consts::TAU / (MAX_LOCATION_VERTICES + 1) as f64;
-                json!([(angle.cos() * 1_000.0).round() / 1_000.0, (angle.sin() * 1_000.0).round() / 1_000.0])
-            })
-            .collect::<Vec<_>>();
-        ring.push(ring[0].clone());
-        let too_many_vertices = json!({"type": "Polygon", "coordinates": [ring]});
+        let ring = detailed_ring(MAX_LOCATION_VERTICES + 1, 0.1);
+        let too_many_vertices = json!({"type": "MultiPolygon", "coordinates": [[ring]]});
         let error = request(vec![location_status("open", too_many_vertices)], Vec::new()).validate().unwrap_err();
         assert_eq!(error, GraphValidationError::InvalidLocation);
     }
 
     #[test]
-    fn rejects_status_information_over_the_existing_size_limit() {
+    fn rejects_status_information_over_the_expanded_size_limit() {
         let mut input = position("manager", "open");
         input.statuses[0].information = json!({"information": "x".repeat(MAX_STATUS_INFORMATION_SIZE)});
         let error = request(vec![input], Vec::new()).validate().unwrap_err();

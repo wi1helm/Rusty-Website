@@ -32,7 +32,7 @@ struct UploadedImage {
 
 pub async fn upload(State(profiles): State<Arc<dyn ProfileRepository>>, State(profile_images): State<Arc<dyn ProfileImageRepository>>, CurrentUser(user): CurrentUser, multipart: Multipart) -> impl IntoResponse {
     if !user.role.can_edit_profiles() {
-        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.");
+        return api_error(StatusCode::FORBIDDEN, ApiErrorCode::Forbidden, "Your organization role cannot edit profiles.", "api.profile.roleCannotEdit");
     }
 
     let uploaded = match parse_multipart(multipart, user.organization.id).await {

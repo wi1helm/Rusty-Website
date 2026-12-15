@@ -4,5 +4,8 @@
   "scripts": {
     "test:js": "node --test",
     "test": "npm run test:js && cargo test"
+  },
+  "dependencies": {
+    "d3-geo": "3.1.1"
   }
 }

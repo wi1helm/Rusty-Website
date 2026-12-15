@@ -1,0 +1,138 @@
+{% extends "workspace/base.html" %}
+
+{% block title %}{{ locale.text("workspace.members") }} - {{ organization_name }}{% endblock %}
+
+{% block site_styles %}
+<link href="/assets/css/pages/organization_management.css" rel="stylesheet">
+{% endblock %}
+
+{% block workspace_content %}
+<section class="management-page">
+
+    <div class="management-notice-slot">
+        {% if !notice.is_empty() %}<p class="management-notice" data-temporary-notice role="status">{{ notice }}</p>{%
+        endif %}
+        <p class="management-notice" data-management-notice role="status" hidden></p>
+    </div>
+    <section aria-label="{{ locale.text("members.peopleLabel") }}" class="member-panel">
+        <ul class="member-list">
+            {% for member in members %}
+            <li class="member-row">
+                <span aria-hidden="true" class="member-avatar">♙</span>
+                <div class="member-identity">
+                    <div class="member-name-line">
+                        <strong>{{ member.email }}</strong>
+                        {% if member.is_self %}<span class="you-badge">{{ locale.text("members.you") }}</span>{% endif %}
+                    </div>
+                    <span class="member-meta">{{ locale.text("members.joined") }} {{ member.joined_at }}</span>
+                </div>
+                <div class="member-controls">
+                    <span class="role-badge role-{{ member.role_class }}">{{ member.role }}</span>
+                    {% if member.can_change_role %}
+                    <details class="member-role-editor">
+                        <summary aria-label="{{ locale.text("members.changeRoleFor") }} {{ member.email }}" title="{{ locale.text("members.editRole") }}"><span
+                                aria-hidden="true">✎</span></summary>
+                        <form action="/api/members/{{ member.id }}/role" data-api-action="role" method="post">
+                            <label class="visually-hidden" for="member-role-{{ member.id }}">{{ locale.text("members.changeRoleFor") }} {{
+                                member.email }}</label>
+                            <select id="member-role-{{ member.id }}" name="role" required
+                                    aria-describedby="member-role-error-{{ member.id }}">
+                                {% if member.is_owner %}
+                                <option disabled selected value="">{{ locale.text("members.chooseRole") }}</option>
+                                {% endif %}
+                                {% for option in member.role_options %}
+                                <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>
+                                    {{ option.label }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <span class="field-error" id="member-role-error-{{ member.id }}"
+                                  data-field-error="role" hidden></span>
+                            <button class="role-save-button" type="submit">{{ locale.text("members.save") }}</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                    {% if member.can_remove %}
+                    <form action="/api/members/{{ member.id }}/remove" data-api-action="remove"
+                          data-confirm="{{ locale.text("members.removeConfirm") }}" method="post">
+                        <button aria-label="{{ locale.text("members.removeFor") }} {{ member.email }}" class="member-icon-button remove-button"
+                                title="{{ locale.text("members.removeTitle") }}" type="submit">×
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+
+            {% for invitation in invitations %}
+            <li class="member-row invitation-row">
+                <span aria-hidden="true" class="member-avatar invitation-avatar">✉</span>
+                <div class="member-identity">
+                    <div class="member-name-line"><strong>{{ invitation.email }}</strong>
+                    </div>
+                    <span class="member-meta">{{ locale.text("members.expires") }} {{ invitation.expires_at }}</span>
+                </div>
+                {% if can_manage_members %}
+                <div class="invitation-code-control" data-invitation-code>
+                    <code aria-label="{{ locale.text("members.invitationCode") }}" class="invitation-code-value" data-code-value>{{ invitation.code
+                        }}</code>
+                    <button class="invitation-code-button" data-copy-code type="button">{{ locale.text("members.copy") }}</button>
+                    <span aria-live="polite" class="visually-hidden" data-copy-status></span>
+                </div>
+                {% endif %}
+                <div class="member-controls">
+                    <span class="role-badge role-pending">{{ locale.text("members.pending") }}</span>
+                    {% if can_manage_members %}
+                    <form action="/api/members/invitations/{{ invitation.id }}/revoke" data-api-action="revoke"
+                          data-confirm="{{ locale.text("members.revokeConfirm") }}" method="post">
+                        <button aria-label="{{ locale.text("members.revokeFor") }} {{ invitation.email }}"
+                                class="member-icon-button remove-button"
+                                title="{{ locale.text("members.revokeTitle") }}" type="submit">×
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+
+            {% if can_manage_members %}
+            <li class="member-add-row">
+                <button class="invite-trigger" id="open-invite-dialog" type="button">
+                    <span aria-hidden="true" class="invite-plus">+</span>
+                    <span><strong>{{ locale.text("members.invite") }}</strong><small>{{ locale.text("members.inviteDescription") }}</small></span>
+                </button>
+            </li>
+            {% endif %}
+        </ul>
+        <p class="invitation-footnote">{{ locale.text("members.invitationFootnote") }}</p>
+    </section>
+
+    {% if can_manage_members %}
+    <dialog aria-labelledby="invite-dialog-title" class="member-dialog" id="invite-member-dialog">
+        <form action="/api/members/invitations" class="member-dialog-content" data-api-action="invite" method="post">
+            <p class="field-error" data-form-error role="alert" hidden></p>
+            <div class="member-dialog-header">
+                <div>
+                    <h2 id="invite-dialog-title">{{ locale.text("members.invite") }}</h2>
+                    <p>{{ locale.text("members.inviteDialogDescription") }}</p>
+                </div>
+                <button aria-label="{{ locale.text("common.close") }}" class="member-dialog-close" data-close-invite-dialog type="button">×</button>
+            </div>
+            <label class="invite-email-label" for="invite-email">{{ locale.text("common.emailAddress") }}</label>
+            <input autocomplete="email" id="invite-email" maxlength="254" name="email" placeholder="{{ locale.text("members.emailPlaceholder") }}"
+                   required type="email" aria-describedby="invite-email-error">
+            <p class="field-error" id="invite-email-error" data-field-error="email" hidden></p>
+            <div class="member-dialog-actions">
+                <button class="invite-cancel-button" data-close-invite-dialog type="button">{{ locale.text("common.cancel") }}</button>
+                <button class="invite-submit-button" type="submit">{{ locale.text("members.createInvitation") }}</button>
+            </div>
+        </form>
+    </dialog>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/assets/js/pages/members.js" type="module"></script>
+{% endblock %}

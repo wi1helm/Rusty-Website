@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}{{ locale.text("login.title") }}{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/pages/login.css">
+{% endblock %}
+
+{% block content %}
+<main class="login">
+  <div class="login-card">
+
+    <h1>{{ locale.text("login.heading") }}</h1>
+
+    <p class="muted">
+      {{ locale.text("login.welcome") }}
+    </p>
+
+    <form action="/api/auth/login" method="post" id="login-form">
+      <div id="form-error" class="error-banner" data-form-error role="alert" hidden></div>
+      <label for="email">
+        {{ locale.text("common.email") }}
+      </label>
+
+      <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              autocomplete="email"
+              aria-describedby="email-error"
+      >
+      <p class="field-error" id="email-error" data-field-error="email" hidden></p>
+
+      <label for="password">
+        {{ locale.text("common.password") }}
+      </label>
+
+      <input
+              id="password"
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              aria-describedby="password-error"
+      >
+      <p class="field-error" id="password-error" data-field-error="password" hidden></p>
+
+      <button type="submit" class="button primary">
+        {{ locale.text("login.submit") }}
+      </button>
+
+    </form>
+
+
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/login.js"></script>
+{% endblock %}

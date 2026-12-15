@@ -14,11 +14,19 @@ Wheel zoom no longer anchors to the pointer because MapLibre does not support po
 
 ## Follow-up — shared globe help
 
-The homepage location chooser now uses the same on-demand `?` help as the position editor, replacing its permanent navigation note. Shared styling and dismissal behavior live in `static/css/components/contextual_help.css` and `static/js/shared/contextual_help.js`.
+The homepage location chooser now uses the same on-demand `?` help as the position editor, replacing its permanent navigation note. Shared styling and dismissal behavior live in `frontend/static/css/components/contextual_help.css` and `frontend/static/js/shared/contextual_help.js`.
 
 ## Follow-up — registration and dashboard TODOs
 
 Organization registration derives slugs from names, transliterates common accented characters, and uses one replaceable random-suffix fallback if the generated slug conflicts. User-facing slug editing and dashboard statistics are deferred until those product areas are ready; the dashboard keeps its existing placeholder metrics. Session lifetime is configurable with `SESSION_TTL_SECONDS` and remains 24 hours by default. See the [slug](../decisions/0005-organization-url-slugs.md), [dashboard](../decisions/0006-dashboard-statistics.md), and [session lifetime](../decisions/0007-session-lifetime-configuration.md) decisions.
+
+## Follow-up — mobile map startup
+
+During this pass, the world outline generator's URL pointed at Natural Earth's 10m dataset despite documenting 50m data, producing 435,599 points. It was switched to 50m and regenerated with 58,857 points; a JavaScript test kept that overview geometry below a 100,000-point budget. The homepage error status now wraps on narrow screens, both globe failure messages include a browser/WebGL troubleshooting hint, and the homepage and position editor log MapLibre render errors for diagnosis. The reduced-data version still needed a real phone/browser check and did not prove every mobile failure was resolved. See [globe startup and mobile compatibility](../frontend/globe-interactions.md).
+
+## Follow-up — restore 10m world outline
+
+The generator and checked-in world outline now use Natural Earth 10m again, as requested for the staging check. The generated data contains 435,599 points rather than the 58,857-point 50m output, and the test now guards against accidentally switching back to a coarse dataset. Staging and physical-device behavior remain unverified; see [globe startup and mobile compatibility](../frontend/globe-interactions.md).
 
 ## What surprised me
 

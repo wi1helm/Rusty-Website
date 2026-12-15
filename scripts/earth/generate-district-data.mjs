@@ -4,8 +4,9 @@ import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {dirname, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {buildRenderLod, LANDSCAPE_RENDER_LOD_TOLERANCE_DEGREES} from './world-render-lod.mjs';
 
-const DIR = fileURLToPath(new URL('../../static/js/globe/', import.meta.url));
+const DIR = fileURLToPath(new URL('../../frontend/static/js/globe/', import.meta.url));
 const INPUT = new URL('./distrikt.geojson', import.meta.url);
 
 const LANDSCAPES = new Map([
@@ -121,8 +122,8 @@ async function dissolveAndClipDistricts() {
 
     try {
         const [{points}, {regions}] = await Promise.all([
-            import(new URL('../../static/js/globe/world_points.js', import.meta.url)),
-            import(new URL('../../static/js/globe/world_regions.js', import.meta.url)),
+            import(new URL('../../frontend/static/js/globe/world_points.js', import.meta.url)),
+            import(new URL('../../frontend/static/js/globe/world_regions.js', import.meta.url)),
         ]);
         const root = regions.jorden;
         const coordinates = root.rings.map((ring) => {
@@ -168,8 +169,16 @@ async function generate() {
         header + `export const regions = ${JSON.stringify(regions)};\n`,
     );
 
+    const renderLod = buildRenderLod(points, regions, LANDSCAPE_RENDER_LOD_TOLERANCE_DEGREES);
+    await writeFile(
+        DIR + 'landscape_render_lod.js',
+        header + `export const points = ${JSON.stringify(renderLod.points)};\n` +
+            `export const regions = ${JSON.stringify(renderLod.regions)};\n`,
+    );
+
     console.log(`Landskap: ${Object.keys(regions).length}`);
     console.log(`Punkter: ${points.length}`);
+    console.log(`Render-Lod punkter: ${renderLod.points.length}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

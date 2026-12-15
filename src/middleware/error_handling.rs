@@ -18,6 +18,7 @@ pub(crate) async fn normalize_api_errors(request: Request, next: Next) -> Respon
 
 /// Renders browser HTML error pages for requests that prefer HTML responses.
 pub(crate) async fn normalize_browser_errors(request: Request, next: Next) -> Response {
+    let locale = crate::localization::Locale::from_headers(request.headers());
     let path = request.uri().path();
     let is_api_request = path == API_PATH || path.starts_with("/api/");
     let wants_html = request.headers().get(header::ACCEPT).and_then(|value| value.to_str().ok()).is_some_and(|accept| accept.contains("text/html") || accept.contains("application/xhtml+xml"));
@@ -28,7 +29,7 @@ pub(crate) async fn normalize_browser_errors(request: Request, next: Next) -> Re
             return response;
         }
 
-        let mut html_response = crate::routes::errors::http_error::get_page(response.status());
+        let mut html_response = crate::routes::errors::http_error::get_page(response.status(), locale);
         for (name, value) in response.headers() {
             if name == header::SET_COOKIE || name == header::ALLOW || name == header::RETRY_AFTER || name == header::WWW_AUTHENTICATE {
                 html_response.headers_mut().append(name.clone(), value.clone());

@@ -1,0 +1,69 @@
+{% extends "../base.html" %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/pages/workspace.css">
+{% block site_styles %}{% endblock %}
+{% endblock %}
+
+{% block content %}
+
+<div class="workspace-app">
+
+    <header class="workspace-header">
+
+        <div class="workspace-header-inner">
+
+            <h1 class="workspace-org-name">
+                {{ organization_name }}
+            </h1>
+
+            <nav class="workspace-nav">
+
+                <a href="/dashboard">
+                    {{ locale.text("workspace.dashboard") }}
+                </a>
+
+                {% if can_edit_profiles %}
+                    <a href="/profile">
+                        {{ locale.text("workspace.profile") }}
+                    </a>
+                {% endif %}
+
+                <a href="/members">
+                    {{ locale.text("workspace.members") }}
+                </a>
+
+                <a href="/settings">
+                    {{ locale.text("workspace.settings") }}
+                </a>
+
+                <form action="/api/auth/logout" id="logout-form" method="post">
+                    <button type="submit">{{ locale.text("workspace.logout") }}</button>
+                    <span class="field-error" data-form-error role="alert" hidden></span>
+                </form>
+
+            </nav>
+
+        </div>
+
+    </header>
+
+    <main class="workspace-main">
+        {% block workspace_content %}{% endblock %}
+    </main>
+
+</div>
+
+{% endblock %}
+
+{% block footer %}
+<footer class="workspace-footer">
+    <p>
+        © {{ year }} {{ app_name }} · {{ locale.text("workspace.footer") }}
+    </p>
+</footer>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/workspace.js"></script>
+{% endblock %}

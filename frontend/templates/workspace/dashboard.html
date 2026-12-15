@@ -1,0 +1,58 @@
+{% extends "workspace/base.html" %}
+
+{% block title %}
+{{ locale.text("workspace.dashboard") }} - {{ organization_name }}
+{% endblock %}
+
+{% block site_styles %}
+<link rel="stylesheet" href="/assets/css/pages/dashboard.css">
+{% endblock %}
+
+{% block workspace_content %}
+
+<section class="dashboard">
+
+    <div class="box dashboard-box">
+
+        <div class="widgets-grid">
+
+
+            <article class="widget widget-blue widget-large">
+                <p class="widget-value">12</p>
+                <p class="widget-label">{{ locale.text("dashboard.activePostings") }}</p>
+                <p class="widget-sub">
+                    {{ locale.text("dashboard.activePostingsDescription") }}
+                </p>
+            </article>
+
+            <article class="widget widget-purple">
+                <p class="widget-value">8,400</p>
+                <p class="widget-label">{{ locale.text("dashboard.impressions") }}</p>
+                <p class="widget-sub">
+                    {{ locale.text("dashboard.impressionsDescription") }}
+                </p>
+            </article>
+
+            <article class="widget widget-green">
+                <p class="widget-value">1,280</p>
+                <p class="widget-label">{{ locale.text("dashboard.profileViews") }}</p>
+                <p class="widget-sub">
+                    {{ locale.text("dashboard.profileViewsDescription") }}
+                </p>
+            </article>
+
+            <article class="widget widget-amber widget-large">
+                <p class="widget-value">342</p>
+                <p class="widget-label">{{ locale.text("dashboard.outboundClicks") }}</p>
+                <p class="widget-sub">
+                    {{ locale.text("dashboard.outboundClicksDescription") }}
+                </p>
+            </article>
+
+        </div>
+
+    </div>
+
+</section>
+
+{% endblock %}

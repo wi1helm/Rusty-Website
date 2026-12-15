@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="{{ locale.as_str() }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
+
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="stylesheet" href="/assets/css/base.css">
+
+    {% block styles %}{% endblock %}
+</head>
+
+<body data-locale="{{ locale.as_str() }}" data-messages="{{ locale.catalog_json() }}">
+
+<form class="language-switcher" action="/language" method="post">
+    {% if locale.as_str() == "en" %}
+        <input type="hidden" name="locale" value="sv">
+        <button class="language-switcher-button" type="submit" aria-label="{{ locale.text("language.switchToSwedish") }}" title="{{ locale.text("language.switchToSwedish") }}">🇸🇪</button>
+    {% else %}
+        <input type="hidden" name="locale" value="en">
+        <button class="language-switcher-button" type="submit" aria-label="{{ locale.text("language.switchToEnglish") }}" title="{{ locale.text("language.switchToEnglish") }}">🇬🇧</button>
+    {% endif %}
+</form>
+
+{% block content %}{% endblock %}
+
+{% block footer %}
+<footer>
+    <p>© {{ year }} {{ app_name }}</p>
+</footer>
+{% endblock %}
+
+{% block scripts %}{% endblock %}
+
+</body>
+</html>

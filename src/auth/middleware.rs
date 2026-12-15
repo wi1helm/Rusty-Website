@@ -69,7 +69,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
     // No cookie means there is no session ID that we can use to authenticate
     // the request, so send the user to the login page.
     let Some(cookie) = jar.get("session") else {
-        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
+        return create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.", "api.error.signInRequired");
     };
 
     let session_id = cookie.value();
@@ -98,7 +98,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // This is not a server error. From the application's perspective,
         // the request simply isn't authenticated anymore.
         Ok(None) => {
-            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.", "api.error.signInRequired");
             return expire_session_cookie(response, &state.cookies);
         }
 
@@ -112,7 +112,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // out.
         Err(SessionError::Cache(error)) => {
             tracing::warn!("session cache error during authentication: {error}");
-            return create_authentication_response(is_api_request, StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::SERVICE_UNAVAILABLE, ApiErrorCode::Server, "The service is temporarily unavailable. Please try again.", "api.error.unavailable");
         }
 
         // The session data existed, but we could not deserialize it.
@@ -129,7 +129,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
             // potentially be accessed by people or systems that should not
             // have access to authentication credentials.
             tracing::error!("session serialization error during authentication: {error}");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
     };
 
@@ -158,7 +158,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
             if let Err(error) = state.session_manager.delete(&session.id).await {
                 tracing::warn!(?error, member_id = session.member_id, "failed to delete stale session");
             }
-            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.");
+            let response = create_authentication_response(is_api_request, StatusCode::UNAUTHORIZED, ApiErrorCode::Unauthorized, "Please sign in to continue.", "api.error.signInRequired");
             return expire_session_cookie(response, &state.cookies);
         }
 
@@ -166,7 +166,7 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
         // authenticated member still exists or which organization they belong to.
         Err(error) => {
             tracing::error!(?error, member_id = session.member_id, "failed to load member and organization for authenticated request");
-            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.");
+            return create_authentication_response(is_api_request, StatusCode::INTERNAL_SERVER_ERROR, ApiErrorCode::Server, "Something went wrong. Please try again.", "api.error.generic");
         }
     };
 
@@ -188,9 +188,9 @@ pub async fn require_session(State(state): State<AuthState>, jar: CookieJar, mut
     next.run(request).await
 }
 
-fn create_authentication_response(is_api_request: bool, status: StatusCode, code: ApiErrorCode, message: &'static str) -> Response {
+fn create_authentication_response(is_api_request: bool, status: StatusCode, code: ApiErrorCode, message: &'static str, message_key: &'static str) -> Response {
     if is_api_request {
-        return api_error(status, code, message);
+        return api_error(status, code, message, message_key);
     }
     if status == StatusCode::UNAUTHORIZED {
         return Redirect::to("/login").into_response();

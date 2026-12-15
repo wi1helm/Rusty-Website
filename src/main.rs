@@ -2,6 +2,7 @@ mod api;
 mod app;
 mod auth;
 mod config;
+mod localization;
 mod middleware;
 mod routes;
 mod services;

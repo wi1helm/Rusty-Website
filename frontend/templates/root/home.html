@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }}{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="/assets/css/components/contextual_help.css">
+<link rel="stylesheet" href="/assets/css/pages/home.css">
+{% endblock %}
+
+{% block content %}
+<main class="home">
+    <header class="home-header">
+        <span class="home-eyebrow">{{ locale.text("home.eyebrow") }}</span>
+        <h1>{{ locale.text("home.title") }}</h1>
+        <p>{{ locale.text("home.intro") }}</p>
+    </header>
+
+    <ol class="search-progress" aria-label="{{ locale.text("home.searchSteps") }}">
+        <li class="is-current" data-search-step="area" aria-current="step">
+            <span class="progress-number">1</span>
+            <span>{{ locale.text("home.step.area") }}</span>
+        </li>
+        <li data-search-step="keywords">
+            <span class="progress-number">2</span>
+            <span>{{ locale.text("home.step.keywords") }}</span>
+        </li>
+        <li data-search-step="results">
+            <span class="progress-number">3</span>
+            <span>{{ locale.text("home.step.preview") }}</span>
+        </li>
+    </ol>
+
+    <section class="search-stage area-stage" id="area-stage" aria-labelledby="area-heading">
+        <div class="stage-heading">
+            <span class="stage-kicker">{{ locale.text("home.step.oneOfThree") }}</span>
+            <h2 id="area-heading">{{ locale.text("home.area.heading") }}</h2>
+            <p>{{ locale.text("home.area.instructions") }}</p>
+        </div>
+
+        <div class="globe-frame-shell">
+            <div class="globe-frame">
+                <div class="globe-map" id="home-globe" data-globe role="region" aria-label="{{ locale.text("home.globe.label") }}"></div>
+                <p class="globe-status" id="globe-status" role="status" aria-live="polite">{{ locale.text("home.globe.loading") }}</p>
+            </div>
+            <div class="contextual-help">
+                <button
+                        id="home-location-help-trigger"
+                        type="button"
+                        class="contextual-help-trigger"
+                        aria-label="{{ locale.text("home.globe.helpButton") }}"
+                        aria-controls="home-location-guidance"
+                        aria-expanded="false"
+                >?</button>
+                <p id="home-location-guidance" class="contextual-help-message" role="status" hidden>{{ locale.text("home.globe.helpMessage") }}</p>
+            </div>
+        </div>
+
+        <div class="stage-actions stage-actions-end">
+            <button class="flow-button flow-button-primary" id="continue-button" type="button" disabled>
+                {{ locale.text("home.area.continue") }}
+            </button>
+        </div>
+    </section>
+
+    <section class="search-stage keyword-stage" id="keyword-stage" aria-labelledby="keyword-heading" hidden>
+        <div class="stage-card">
+            <span class="stage-kicker">{{ locale.text("home.step.twoOfThree") }}</span>
+            <h2 id="keyword-heading">{{ locale.text("home.keyword.heading") }}</h2>
+            <p class="stage-description">{{ locale.text("home.keyword.description") }}</p>
+
+            <form id="keyword-search-form">
+                <label for="search-keywords">{{ locale.text("home.keyword.label") }}</label>
+                <input
+                        id="search-keywords"
+                        name="keywords"
+                        type="search"
+                        placeholder="{{ locale.text("home.keyword.placeholder") }}"
+                        autocomplete="off"
+                        required
+                >
+                <p class="field-hint">{{ locale.text("home.keyword.hint") }}</p>
+                <div class="stage-actions">
+                    <button class="flow-button flow-button-secondary" id="back-to-area" type="button">
+                        {{ locale.text("home.keyword.back") }}
+                    </button>
+                    <button class="flow-button flow-button-primary" type="submit">{{ locale.text("home.keyword.search") }}</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="workmap-section" id="results-stage" aria-labelledby="workmap-title" hidden>
+        <header class="workmap-heading">
+            <span class="stage-kicker">{{ locale.text("home.step.threeOfThree") }}</span>
+            <h2 id="workmap-title" tabindex="-1">{{ locale.text("home.results.title") }}</h2>
+            <p id="results-summary">{{ locale.text("home.results.description") }}</p>
+        </header>
+
+        <div class="workmap-layout">
+            <div class="workmap-frame" role="region" aria-label="{{ locale.text("home.results.mapLabel") }}">
+                <div class="workmap-placeholder">
+                    <span class="placeholder-badge">{{ locale.text("home.results.comingSoon") }}</span>
+                    <h3>{{ locale.text("home.results.mapTitle") }}</h3>
+                    <p>{{ locale.text("home.results.mapDescription") }}</p>
+                </div>
+            </div>
+
+            <aside class="organization-panel" aria-labelledby="organization-heading">
+                <div class="organization-heading">
+                    <div>
+                        <h3 id="organization-heading">{{ locale.text("home.results.organizations") }}</h3>
+                        <p>{{ locale.text("home.results.sampleProfiles") }}</p>
+                    </div>
+                    <span class="sample-badge">{{ locale.text("home.results.samples") }}</span>
+                </div>
+
+                <ul class="organization-list">
+                    <li class="organization-card">
+                        <span class="organization-category">{{ locale.text("home.results.healthcare") }}</span>
+                        <h4>Willow Community Care</h4>
+                        <p>{{ locale.text("home.results.healthcareDescription") }}</p>
+                        <span class="organization-role">{{ locale.text("home.results.healthcareRoles") }}</span>
+                    </li>
+                    <li class="organization-card">
+                        <span class="organization-category">{{ locale.text("home.results.engineering") }}</span>
+                        <h4>Northline Works</h4>
+                        <p>{{ locale.text("home.results.engineeringDescription") }}</p>
+                        <span class="organization-role">{{ locale.text("home.results.engineeringRoles") }}</span>
+                    </li>
+                    <li class="organization-card">
+                        <span class="organization-category">{{ locale.text("home.results.hospitality") }}</span>
+                        <h4>Common Table</h4>
+                        <p>{{ locale.text("home.results.hospitalityDescription") }}</p>
+                        <span class="organization-role">{{ locale.text("home.results.hospitalityRoles") }}</span>
+                    </li>
+                </ul>
+            </aside>
+        </div>
+    </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/home.js"></script>
+{% endblock %}
+
+{% block footer %}
+<footer>
+    <p>© {{ year }} {{ app_name }} · <a href="/organization">{{ locale.text("organization.nav") }}</a> · <a href="/dashboard">{{ locale.text("workspace.dashboard") }}</a></p>
+</footer>
+{% endblock %}
